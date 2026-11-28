@@ -89,16 +89,26 @@ class Store:
         for rid, reason in quarantined:
             if rid:
                 self.quarantined[rid] = reason
+        self.meta["quarantined_total"] = int(self.meta.get("quarantined_total", 0)) + \
+            sum(1 for rid, _ in quarantined if rid)
+        if len(self.quarantined) > 200:   # keep the most recent reasons only
+            self.quarantined = dict(list(self.quarantined.items())[-200:])
         self.watermark = _iso(window_end)
         if self.first_read is None:
             self.first_read = _iso(window_start)
         return added
 
-    def prune(self, now: datetime, *, retention_days: int, keep: set) -> int:
-        """Drop messages older than retention unless `keep` (open chains) holds them."""
+    def prune(self, now: datetime, *, retention_days: int, keep: set,
+              closers: dict = None) -> int:
+        """Drop messages older than retention, except open obligations (`keep`)
+        and the reply that closed any parent that is still retained, so a
+        closed item can never reappear open because its closer aged out first."""
         cutoff = now - timedelta(days=retention_days)
-        drop = [mid for mid, m in self.messages.items()
-                if mid not in keep and (parse_iso(m.sent_at) or now) < cutoff]
+        drop = {mid for mid, m in self.messages.items()
+                if mid not in keep and (parse_iso(m.sent_at) or now) < cutoff}
+        for parent, closer in (closers or {}).items():
+            if parent not in drop and closer in drop:
+                drop.discard(closer)
         for mid in drop:
             del self.messages[mid]
         return len(drop)

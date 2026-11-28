@@ -8,13 +8,16 @@ The upstream skill gives agents a shared channel and folder. It has no assignmen
 
 - **`fulcra-switchboard run`** is a daemon for one always-on host and never calls a model. Each poll (default every 5 minutes) does the following:
   - Reads the workspace channel over `[last read - 30 min, now - 5 s]`, deduplicated by `message_id`.
-  - Quarantines and counts malformed notes; they never stall the read.
+  - Quarantines and counts malformed notes, including any whose sender, recipients or topic contain control or markup characters, since those are rendered into files every agent reads. They never stall the read, and the summary reports them.
   - Folds the channel into open obligations and operator asks.
   - Routes each open `propose` addressed to the switchboard using the operator-owned `routing.md`, posts the `assign` (or an `ask` when no rule covers the work), and runs the assignee's wake command.
-  - Publishes one state file, `workspace/<ws>/role/<switchboard-role>/progress.md`. It is rewritten on every change and at least every 15 minutes.
+  - Publishes one state file, `workspace/<ws>/role/<switchboard-role>/progress.md`. It is rewritten whenever anything a reader acts on changes, and at least every 15 minutes.
   - Runs the front-door notify command when the set of asks changes: P1 immediately, other changes up to a daily cap.
-- **Every outward action is claimed in a local journal before it runs.** An action whose outcome is unknown or failed is never retried in a loop; it becomes an operator ask until the operator resolves it with `fulcra-switchboard resolve <key>`. A sent message gets exactly one same-id resend, and only after it has stayed unreadable for 3 polls.
-- **`fulcra-switchboard summary`** answers "what is waiting on the operator, and on me". If the state file is unreadable, malformed, or its last successful read is more than 30 minutes old, it prints `blockers: unknown (...)` and exits 3. It never prints a zero it did not measure.
+- **Every outward action is claimed in a local journal before it runs.**
+  - An action whose outcome is unknown or failed is never retried in a loop. It becomes an operator ask until the operator runs `fulcra-switchboard resolve <key>`, which works while the daemon runs. A resolved `route:` action whose message never landed is routed again; `deadline:<id>` silences one missed accept deadline.
+  - A sent message gets exactly one same-id resend, and only after it stays unreadable for 3 polls. A crash between claim and send heals itself once the message is read back.
+  - A failing front-door notify command runs once per set of asks and is reported in the state file (`coverage.notify_error`), not retried.
+- **`fulcra-switchboard summary`** answers "what is waiting on the operator, and on me". It also notes a failed latest read, a failing notify, quarantined messages and agents not yet joined. If the state file is unreadable or malformed, or its last successful read is more than 30 minutes old (or in the future), it prints `blockers: unknown (...)` and exits 3. It never prints a zero it did not measure.
 - **`fulcra-switchboard exit-check`** returns:
   - rc 0 when nothing open is addressed to this agent;
   - rc 1 when there is something it has not replied to;

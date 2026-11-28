@@ -67,3 +67,14 @@ def check(cfg: Config, transport, agent: str, *, now: Optional[datetime] = None)
                     "latency_seconds": int((got - sent).total_seconds())}
     return {"state": "PENDING", "message_id": mid,
             "waited_seconds": int((now - sent).total_seconds())}
+
+
+def announced(cfg: Config, message_id: str) -> bool:
+    return bool(_load(cfg).get(message_id, {}).get("announced"))
+
+
+def mark_announced(cfg: Config, message_id: str) -> None:
+    ledger = _load(cfg)
+    if message_id in ledger:
+        ledger[message_id]["announced"] = True
+        atomic_write(_ledger(cfg), json.dumps(ledger, indent=1, sort_keys=True))

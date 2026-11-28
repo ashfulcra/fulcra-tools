@@ -110,25 +110,30 @@ class Switchboard:
         return rules, "; ".join(errors)
 
     # ---- outward actions -------------------------------------------------
-    def _send(self, key: str, env: dict, report: CycleReport) -> None:
+    def _send(self, key: str, env: dict, report: CycleReport, now: datetime) -> bool:
+        """Claim, then send. True only when the send itself succeeded."""
         if not self.journal.claim(key, message_id=env["message_id"], envelope=env,
-                                  claimed_at=envelope.now_iso(), resends=0, waited=0):
-            return
+                                  claimed_at=_iso(now), resends=0, waited=0):
+            return False
         self._claimed_this_cycle.add(key)
         res = self.t.record(self.cfg.channel, envelope.note_for(env))
-        self.journal.mark(key, "sent" if res.state == "ok" else "send-failed",
-                          detail=res.detail)
+        ok = res.state == "ok"
+        self.journal.mark(key, "sent" if ok else "send-failed", detail=res.detail)
         report.sent.append(env["message_id"])
+        return ok
 
     def _check_sends(self, now: datetime) -> None:
         """Advance read-back for sent messages; one same-id resend, never more."""
         cycles = int(self.cfg.setting("readback_cycles"))
         for key, entry in list(self.journal.entries.items()):
-            if not key.startswith("route:") or entry.get("state") not in ("sent", "resent", "send-failed"):
+            if not key.startswith("route:") or \
+                    entry.get("state") not in ("claimed", "sent", "resent", "send-failed"):
                 continue
             if entry.get("message_id") in self.store.messages:
-                self.journal.mark(key, "observed")
+                self.journal.mark(key, "observed")   # also heals a crash after claim
                 continue
+            if entry.get("state") == "claimed":
+                continue   # outcome unknown: surfaced, never resent blindly
             waited = int(entry.get("waited", 0)) + 1
             self.journal.mark(key, entry["state"], waited=waited)
             if waited >= cycles and int(entry.get("resends", 0)) == 0:
@@ -138,12 +143,14 @@ class Switchboard:
 
     def journal_unresolved(self, now: datetime) -> list:
         """Every action whose outcome is unknown or failed, re-derived each cycle
-        until the operator resolves it (`fulcra-switchboard resolve <key>`)."""
+        until the operator resolves it (`fulcra-switchboard resolve <key>`).
+        Front-door notify failures are reported once in the state's coverage,
+        not as asks: an ask would change the digest and re-trigger the notify."""
         cycles = int(self.cfg.setting("readback_cycles"))
         out = []
         for key, e in sorted(self.journal.entries.items()):
             state, since = e.get("state"), e.get("claimed_at", "")
-            if state in ("observed", "ran", "resolved"):
+            if state in ("observed", "ran", "resolved") or key.startswith(("notify:", "deadline:")):
                 continue
             if state == "claimed" and key not in self._claimed_this_cycle:
                 topic = f"outcome unknown (crash between claim and result): {key}"
@@ -164,7 +171,7 @@ class Switchboard:
         if not route_name:
             return  # mailbox-only: the agent reads the channel on its own schedule
         spec = self.cfg.wake_routes.get(route_name)
-        key = f"wake:{assign_mid}"
+        key = f"wake:{assign_mid}:{agent}"
         if not spec or not spec.get("argv"):
             if self.journal.claim(key, agent=agent, claimed_at=_iso(now)):
                 self.journal.mark(key, "skipped",
@@ -172,7 +179,8 @@ class Switchboard:
             return
         today = now.strftime("%Y-%m-%d")
         spent = sum(1 for k, e in self.journal.entries.items()
-                    if k.startswith("wake:") and e.get("agent") == agent and e.get("day") == today)
+                    if k.startswith("wake:") and e.get("agent") == agent and e.get("day") == today
+                    and e.get("state") != "skipped")
         if spent >= int(self.cfg.setting("daily_wake_budget")):
             if self.journal.claim(key, agent=agent, claimed_at=_iso(now)):
                 self.journal.mark(key, "skipped", reason=f"daily wake budget for {agent} is spent")
@@ -197,7 +205,11 @@ class Switchboard:
         for item in proposals:
             m = item.message
             key = f"route:{m.message_id}"
-            if self.journal.get(key):
+            entry = self.journal.get(key)
+            if entry.get("state") == "resolved" and entry.get("message_id") not in self.store.messages:
+                # The operator resolved an action that never landed: route it again.
+                self.journal.forget(key)
+            elif entry:
                 continue
             chosen = routing.route(m.needs, rules or [])
             if chosen and chosen.target != "operator":
@@ -212,10 +224,10 @@ class Switchboard:
                 env = envelope.build(workspace=cfg.workspace, sender=cfg.switchboard,
                                      recipients=recipients, topic=m.topic, body=body,
                                      kind="reply", in_reply_to=m.message_id,
-                                     message_id=_uid(key))
-                self._send(key, env, report)
-                for agent in recipients:
-                    self._wake(agent, env["message_id"], m.topic, now, report)
+                                     message_id=_uid(key), sent_at=_iso(now))
+                if self._send(key, env, report, now):
+                    for agent in recipients:
+                        self._wake(agent, env["message_id"], m.topic, now, report)
             else:
                 why = (f"rules unreadable ({err})" if rules is None else
                        f"no rule covers needs {list(m.needs) or '(none given)'}")
@@ -224,8 +236,8 @@ class Switchboard:
                 env = envelope.build(workspace=cfg.workspace, sender=cfg.switchboard,
                                      recipients=[cfg.front_door], topic=m.topic, body=body,
                                      kind="reply", in_reply_to=m.message_id,
-                                     message_id=_uid(key))
-                self._send(key, env, report)
+                                     message_id=_uid(key), sent_at=_iso(now))
+                self._send(key, env, report, now)
 
     def _deadlines(self, result, now: datetime, report: CycleReport) -> None:
         limit = timedelta(minutes=int(self.cfg.setting("accept_minutes")))
@@ -233,13 +245,18 @@ class Switchboard:
             m = item.message
             if not item.open or m.verb != "assign" or m.sender != self.cfg.switchboard:
                 continue
+            key = f"deadline:{m.message_id}"
+            if self.journal.get(key).get("state") == "resolved":
+                continue
             sent = parse_iso(m.sent_at)
             if sent and now - sent > limit:
                 report.unresolved.append(_unresolved(
-                    f"deadline:{m.message_id}",
-                    f"{', '.join(m.recipients)} has not accepted {m.topic}", m.sent_at, now))
+                    key, f"{', '.join(m.recipients)} has not accepted {m.topic}", m.sent_at, now))
 
     def _notify(self, st: dict, now: datetime, report: CycleReport) -> None:
+        """Run the front-door notify once per digest version. A failure is
+        recorded once (coverage.notify_error) and is not retried for that
+        version, so a broken notify command cannot loop."""
         meta = self.store.meta
         version = st["digest_version"]
         if not st["asks"] or version == meta.get("notified_version"):
@@ -260,17 +277,20 @@ class Switchboard:
         digest = json.dumps({"digest_version": version, "asks": st["asks"],
                              "coverage": st["coverage"]}, sort_keys=True)
         rc = self.runner(argv, stdin=digest, env={"SWITCHBOARD_DIGEST_VERSION": version})
-        self.journal.mark(key, "ran" if rc == 0 else "failed", rc=rc,
-                          reason=None if rc == 0 else f"front-door notify exited {rc}")
+        self.journal.mark(key, "ran" if rc == 0 else "failed", rc=rc)
+        meta["notify_count"] = int(meta.get("notify_count", 0)) + 1
         if rc == 0:
             meta["notified_version"] = version
-            meta["notify_count"] = int(meta.get("notify_count", 0)) + 1
+            meta.pop("notify_error", None)
             report.notified = True
+        else:
+            meta["notify_error"] = f"front-door notify exited {rc} at {_iso(now)}"
 
     # ---- the cycle ------------------------------------------------------
     def cycle(self, now: Optional[datetime] = None, *, fold_only: bool = False) -> CycleReport:
         now = now or datetime.now(timezone.utc)
         cfg, report = self.cfg, CycleReport()
+        self.journal.reload()   # pick up `resolve` from another process
         start, end = self.store.window(now, overlap_minutes=int(cfg.setting("overlap_minutes")),
                                        lookback_days=int(cfg.setting("bootstrap_lookback_days")))
         res = self.t.get_records(cfg.channel, _iso(start), _iso(end))
@@ -296,26 +316,32 @@ class Switchboard:
             checked_at=self.store.meta.get("checked_at", ""), now=now,
             first_read=self.store.first_read, quarantined=report.quarantined,
             expected_agents=cfg.expected_agents, read_error=report.read_error,
-            unresolved=report.unresolved, rules=self._rules(now)[0] or [])
+            unresolved=report.unresolved, rules=self._rules(now)[0] or [],
+            notify_error=self.store.meta.get("notify_error", ""))
         report.asks = len(st["asks"])
         if report.read_ok:
             self._notify(st, now, report)
+            st["coverage"]["notify_error"] = self.store.meta.get("notify_error", "")
 
         last = parse_iso(self.store.meta.get("published_at", ""))
         heartbeat = timedelta(minutes=int(cfg.setting("heartbeat_minutes")))
+        content = statefile.content_version(st)
         due = (last is None or now - last >= heartbeat
-               or st["digest_version"] != self.store.meta.get("published_version"))
+               or content != self.store.meta.get("published_content"))
         text = statefile.render(st)
         atomic_write(cfg.local_dir / "state.md", text)
         if due:
             pub = self.t.file_upload(cfg.resolved_state_path, text)
             if pub.state == "ok":
                 self.store.meta["published_at"] = _iso(now)
-                self.store.meta["published_version"] = st["digest_version"]
+                self.store.meta["published_content"] = content
                 report.published = True
             else:
                 report.publish_error = pub.detail or "upload failed"
         keep = {i.message.message_id for i in result.items.values() if i.open}
-        self.store.prune(now, retention_days=int(cfg.setting("retention_days")), keep=keep)
+        self.store.prune(now, retention_days=int(cfg.setting("retention_days")), keep=keep,
+                         closers={i.message.message_id: i.closed_by
+                                  for i in result.items.values() if i.closed_by})
+        self.journal.prune(now, retention_days=int(cfg.setting("retention_days")))
         self.store.save()
         return report

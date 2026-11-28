@@ -149,7 +149,9 @@ def cmd_canary(cfg, args) -> int:
         return RC_OK
     result = canary.check(cfg, t, args.agent)
     print(json.dumps(result, separators=(",", ":")))
-    if result["state"] == "PASS" and args.notify:
+    if result["state"] == "PASS" and args.notify and canary.announced(cfg, result["message_id"]):
+        print("canary: pass already announced", file=sys.stderr)
+    elif result["state"] == "PASS" and args.notify:
         env = envelope.build(
             workspace=cfg.workspace, sender=cfg.agent or cfg.switchboard, recipients=[args.agent],
             topic=f"bootstrap/{args.agent}",
@@ -160,15 +162,18 @@ def cmd_canary(cfg, args) -> int:
         if res.state != "ok":
             print(f"canary: pass NOT announced ({res.detail})", file=sys.stderr)
             return RC_ACTION
+        canary.mark_announced(cfg, result["message_id"])
     return {"PASS": RC_OK, "PENDING": RC_ACTION, "NONE": RC_ACTION}.get(result["state"], RC_UNKNOWN)
 
 
 def cmd_resolve(cfg, args) -> int:
     journal = Journal(cfg.local_dir / "journal.json")
-    if args.key not in journal.entries:
+    if args.key not in journal.entries and not args.key.startswith("deadline:"):
         print(f"resolve: no journal entry {args.key}", file=sys.stderr)
         return RC_USAGE
     journal.mark(args.key, "resolved", resolved_note=args.note or "")
+    if args.key.startswith("route:"):
+        print("a resolved route whose message never landed is routed again on the next cycle")
     print(f"resolved {args.key}")
     return RC_OK
 

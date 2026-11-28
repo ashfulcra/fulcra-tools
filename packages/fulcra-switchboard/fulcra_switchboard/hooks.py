@@ -47,6 +47,14 @@ def context_text(cfg, s, state, *, offer: bool) -> str:
 
 def run(event: str, cfg, transport, stdin_text: str) -> int:
     try:
+        return _run(event, cfg, transport, stdin_text)
+    except Exception as exc:  # a hook must never crash or block the harness
+        print(f"fulcra-switchboard hook {event}: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 0
+
+
+def _run(event: str, cfg, transport, stdin_text: str) -> int:
+    try:
         payload = json.loads(stdin_text) if stdin_text.strip() else {}
     except ValueError:
         payload = {}

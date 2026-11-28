@@ -11,6 +11,7 @@ tell a dead switchboard (stale `checked_at`) from a quiet fleet.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -31,7 +32,7 @@ def _age_hours(sent_at: str, now: datetime) -> float:
 def build(result: FoldResult, *, workspace: str, front_door: str, checked_at: str,
           now: datetime, first_read: Optional[str], quarantined: int,
           expected_agents: list, read_error: str = "", unresolved: list = (),
-          rules: list = ()) -> dict:
+          rules: list = (), notify_error: str = "") -> dict:
     ids = stable_ask_ids([i.message.message_id for i in result.asks])
     asks = []
     for item in sorted(result.asks, key=lambda i: i.message.sent_at):
@@ -40,7 +41,7 @@ def build(result: FoldResult, *, workspace: str, front_door: str, checked_at: st
                      "verb": m.verb or m.kind, "topic": m.topic, "pri": m.pri,
                      "acked": item.acked, "age_hours": _age_hours(m.sent_at, now)})
     for parent, reply in result.conflicts:
-        asks.append({"id": "C" + reply.replace("-", "")[:4], "message_id": reply,
+        asks.append({"id": "C" + hashlib.sha256(reply.encode()).hexdigest()[:6], "message_id": reply,
                      "from": "switchboard", "verb": "conflict", "topic": f"conflicting answer to {parent}",
                      "pri": "P1", "acked": False, "age_hours": 0.0})
     for u in unresolved:
@@ -55,8 +56,10 @@ def build(result: FoldResult, *, workspace: str, front_door: str, checked_at: st
             "blocked": sum(1 for i in items if i.message.verb == "blocked"),
         }
     missing = sorted(set(expected_agents) - result.joined)
-    version = digest_version(result) if not unresolved else \
-        digest_version(result) + "-" + str(len(unresolved))
+    version = digest_version(result)
+    if unresolved:
+        version += "-" + hashlib.sha256("\n".join(sorted(u["message_id"] for u in unresolved))
+                                         .encode()).hexdigest()[:6]
     return {
         "schema": SCHEMA,
         "workspace": workspace,
@@ -67,7 +70,7 @@ def build(result: FoldResult, *, workspace: str, front_door: str, checked_at: st
         "read_error": read_error,
         "coverage": {"history_from": first_read, "quarantined": quarantined,
                      "orphan_replies": result.orphan_replies,
-                     "not_bootstrapped": missing},
+                     "not_bootstrapped": missing, "notify_error": notify_error},
         "asks": asks,
         "agents": agents,
         "routing": [{"needs": sorted(r.tags), "to": r.target, "fallback": r.fallback}
@@ -76,6 +79,9 @@ def build(result: FoldResult, *, workspace: str, front_door: str, checked_at: st
 
 
 def render(state: dict) -> str:
+    """JSON block first (the authority for tools), then a human summary.
+    Names and topics are already free of control and markup characters
+    (envelope.parse_rows quarantines any that are not)."""
     asks = state["asks"]
     lines = [
         "---",
@@ -87,6 +93,10 @@ def render(state: dict) -> str:
         "",
         "# Switchboard state",
         "",
+        "Machine-readable copy (the authority for tools):",
+        "",
+        "```json", json.dumps(state, indent=1, sort_keys=True), "```",
+        "",
         f"Last successful channel read: {state['checked_at']}.",
         f"Waiting on the operator (via {state['front_door']}): {len(asks)}.",
     ]
@@ -97,9 +107,23 @@ def render(state: dict) -> str:
         lines.append(f"Not yet on the switchboard: {', '.join(cov['not_bootstrapped'])}.")
     if state.get("read_error"):
         lines.append(f"Last read failed: {state['read_error']}")
-    lines += ["", "Machine-readable copy (the authority for tools):", "",
-              "```json", json.dumps(state, indent=1, sort_keys=True), "```", ""]
+    if cov.get("notify_error"):
+        lines.append(f"Front-door notify failing: {cov['notify_error']}")
+    lines.append("")
     return "\n".join(lines)
+
+
+def content_version(state: dict) -> str:
+    """Hash of everything a reader acts on, minus clocks and ages, so any
+    change (not only a change in operator asks) triggers a publish."""
+    def strip(v):
+        if isinstance(v, dict):
+            return {k: strip(x) for k, x in v.items()
+                    if k not in ("age_hours", "generated_at", "checked_at")}
+        if isinstance(v, list):
+            return [strip(x) for x in v]
+        return v
+    return hashlib.sha256(json.dumps(strip(state), sort_keys=True).encode()).hexdigest()[:16]
 
 
 class StateError(ValueError):
@@ -128,6 +152,8 @@ def staleness(state: dict, now: datetime, stale_minutes: int) -> Optional[str]:
     if checked is None:
         return "no successful read recorded"
     age = (now - checked).total_seconds() / 60.0
+    if age < -5:
+        return "checked_at is in the future (clock skew or a forged file)"
     if age > stale_minutes:
         return f"last successful read {int(age)} min ago (switchboard down or blind)"
     return None

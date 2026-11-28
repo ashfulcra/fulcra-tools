@@ -19,6 +19,7 @@ anything.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import uuid as _uuid
@@ -34,6 +35,10 @@ VERBS = OBLIGATION_VERBS | TERMINAL_VERBS
 
 _WORKSPACE_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _SENT_AT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
+#: Names and topics are rendered into files every agent reads. Control
+#: characters, backticks and markup delimiters in them could forge structure,
+#: so such envelopes are quarantined rather than folded.
+_UNSAFE = re.compile(r"[\x00-\x1f\x7f`<>]")
 _ENVELOPE_KEYS = {"protocol", "message_id", "workspace", "sender", "recipients", "kind",
                   "sent_at", "topic", "body", "in_reply_to", "artifacts"}
 _REQUIRED = ("protocol", "message_id", "workspace", "sender", "recipients", "kind",
@@ -196,6 +201,7 @@ class Message:
     nonce: str = ""
     in_reply_to: str = ""
     record_id: str = ""
+    body_sha: str = ""
 
     @property
     def opens(self) -> bool:
@@ -248,6 +254,9 @@ def parse_rows(rows: list, workspace: str) -> Parsed:
             out.foreign += 1
             continue
         errors = validate(env)
+        if not errors and any(_UNSAFE.search(v) for v in
+                              [env["sender"], env["topic"], *env["recipients"]]):
+            errors = ["sender, recipients or topic contain control or markup characters"]
         if errors:
             out.quarantined.append((rid, "; ".join(errors)))
             continue
@@ -259,5 +268,6 @@ def parse_rows(rows: list, workspace: str) -> Parsed:
             sent_at=env["sent_at"], topic=env["topic"], verb=ctl.get("verb", ""),
             needs=needs, pri=ctl.get("pri", ""), ref=ctl.get("ref", ""),
             nonce=ctl.get("nonce", ""), in_reply_to=env.get("in_reply_to", ""),
-            record_id=rid))
+            record_id=rid,
+            body_sha=hashlib.sha256(env["body"].encode()).hexdigest()[:16]))
     return out

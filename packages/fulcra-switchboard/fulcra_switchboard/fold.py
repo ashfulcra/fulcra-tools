@@ -8,8 +8,9 @@ A pure function of the messages it is given. Rules:
   else, or an ack, closes nothing. That rule is what makes a forged answer
   harmless: only the agent an ask was addressed to can answer it.
 * An ack is recorded (`acked`) but the obligation stays open.
-* The first closer wins. A later, different terminal reply from a recipient
-  to an already-answered ASK is a conflict and is surfaced as its own ask.
+* The first closer wins. A later decision (answer/accept/decline) with a
+  different body, from a recipient of an already-answered ASK, is a conflict
+  and is surfaced as its own ask until a recipient replies `closed` on it.
 * Operator asks are open obligations addressed to the front-door agent.
   Each ask's id is derived from its message_id, so it survives restarts.
 
@@ -25,6 +26,10 @@ from typing import Optional
 
 from .envelope import Message, parse_iso
 
+#: Replies that decide something. Two different decisions on one ask conflict;
+#: a decision followed by `done` or `closed` does not.
+DECISION_VERBS = frozenset({"answer", "accept", "decline", "reply"})
+
 
 @dataclass
 class Item:
@@ -32,6 +37,7 @@ class Item:
     acked: bool = False
     closed_by: Optional[str] = None          # message_id of the closing reply
     closed_verb: str = ""
+    closer_sha: str = ""
 
     @property
     def open(self) -> bool:
@@ -82,6 +88,7 @@ def fold(messages: list, *, front_door: str) -> FoldResult:
         if m.opens:
             result.items[m.message_id] = Item(message=m)
     seen_ids = {x.message_id for x in ordered}
+    conflicts: dict = {}
     for m in ordered:
         if not m.in_reply_to:
             continue
@@ -95,12 +102,20 @@ def fold(messages: list, *, front_door: str) -> FoldResult:
         if m.kind == "ack":
             parent.acked = True
             continue
+        verb = m.verb or m.kind
         if parent.closed_by is None:
             parent.closed_by = m.message_id
-            parent.closed_verb = m.verb or m.kind
-        elif (front_door in parent.message.recipients and m.message_id != parent.closed_by
-              and (m.verb or m.kind) != parent.closed_verb):
-            result.conflicts.append((parent.message.message_id, m.message_id))
+            parent.closed_verb = verb
+            parent.closer_sha = m.body_sha
+            continue
+        if verb == "closed":
+            # A recipient explicitly settles the thread: any conflict is cleared.
+            conflicts.pop(parent.message.message_id, None)
+            continue
+        if (front_door in parent.message.recipients and verb in DECISION_VERBS
+                and parent.closed_verb in DECISION_VERBS and m.body_sha != parent.closer_sha):
+            conflicts[parent.message.message_id] = m.message_id
+    result.conflicts = sorted(conflicts.items())
     for item in result.items.values():
         if not item.open:
             continue

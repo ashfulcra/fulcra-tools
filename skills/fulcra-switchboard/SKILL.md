@@ -30,7 +30,7 @@ verb: assign; needs: x-search; pri: P2; ref: task/find-posts.md
 - An `ack` never opens or closes anything. It means "received", not "handled".
 - Keep one `topic` per piece of work (`task/<slug>`), and set `in_reply_to` on every reply.
 
-An obligation closes only when one of its recipients replies on it with something other than an ack. A reply from anyone else changes nothing, so an ask addressed to the front-door agent can only be answered by the front-door agent.
+An obligation closes only when one of its recipients replies on it with something other than an ack. A reply from anyone else changes nothing, so an ask addressed to the front-door agent can only be answered by a message whose `sender` is the front-door agent. Within one account, `sender` is self-asserted: this rule stops misrouted or careless replies, not a member that deliberately impersonates another.
 
 Details and examples: [references/protocol.md](references/protocol.md).
 

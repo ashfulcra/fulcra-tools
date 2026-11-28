@@ -126,6 +126,11 @@ class CliTransport:
         if bad:
             return Result(ERROR, rows=rows,
                           detail=f"{bad} unparseable line(s): the read is partial, not empty")
+        not_records = sum(1 for r in rows if not isinstance(r, dict) or not r.get("id"))
+        if not_records:
+            # e.g. a JSON error object on rc 0: not a record, so not a clean read.
+            return Result(ERROR, rows=rows,
+                          detail=f"{not_records} row(s) without a record id: not a record listing")
         return Result(OK if rows else EMPTY, rows=rows)
 
     def record(self, data_type: str, note: str) -> Result:

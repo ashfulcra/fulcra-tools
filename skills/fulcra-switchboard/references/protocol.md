@@ -23,7 +23,7 @@ Unknown verbs are ignored (treated as no control line). Without a control line, 
 
 ## Closing rule
 
-An obligation is open until a recipient of it sends a non-ack message with `in_reply_to` set to its `message_id`. The first such reply closes it. If a second, different terminal reply to an ask arrives from the same recipient, the switchboard surfaces it as a P1 "conflicting answer" ask instead of picking one.
+An obligation is open until a recipient of it sends a non-ack message with `in_reply_to` set to its `message_id`. The first such reply closes it. If a recipient sends a second decision (`answer`, `accept`, `decline` or a plain reply) with a different body on an ask that is already answered, the switchboard surfaces a P1 "conflicting answer" ask instead of picking one. It clears when a recipient replies `closed` on the ask. A decision followed by `done` or `closed` is not a conflict.
 
 A reply can itself open a new obligation. A `blocked` reply to an `assign` closes the assign and opens the blocked item for whoever it is addressed to.
 

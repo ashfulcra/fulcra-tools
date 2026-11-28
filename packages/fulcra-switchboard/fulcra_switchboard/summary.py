@@ -29,6 +29,7 @@ class Summary:
     digest_version: str = ""
     not_bootstrapped: list = field(default_factory=list)
     checked_at: str = ""
+    notes: list = field(default_factory=list)
 
     def headline(self, operator: str) -> str:
         if not self.known:
@@ -38,11 +39,16 @@ class Summary:
                  + (f" (oldest {_age(oldest)})" if self.asks else "")]
         if self.mine is not None:
             parts.append(f"{len(self.mine)} open for you")
-        return "blockers: " + ", ".join(parts)
+        text = "blockers: " + ", ".join(parts)
+        if self.notes:
+            text += " [" + "; ".join(self.notes) + "]"
+        return text
 
     def detail_lines(self) -> list:
         lines = [f"- {a['id']} {a['verb']} from {a['from']}: {a['topic']} ({_age(a['age_hours'])})"
                  for a in self.asks]
+        for note in self.notes:
+            lines.append(f"note: {note}")
         if self.not_bootstrapped:
             lines.append("not yet on the switchboard (their work is not counted): "
                          + ", ".join(self.not_bootstrapped))
@@ -51,7 +57,8 @@ class Summary:
     def to_dict(self) -> dict:
         return {"known": self.known, "reason": self.reason, "asks": self.asks,
                 "mine": self.mine, "digest_version": self.digest_version,
-                "not_bootstrapped": self.not_bootstrapped, "checked_at": self.checked_at}
+                "not_bootstrapped": self.not_bootstrapped, "checked_at": self.checked_at,
+                "notes": self.notes}
 
 
 def _age(hours: float) -> str:
@@ -71,10 +78,20 @@ def from_state(st: dict, cfg: Config, now: datetime) -> Summary:
     mine = None
     if cfg.agent:
         mine = st["agents"].get(cfg.agent, {}).get("open", [])
+    cov = st["coverage"]
+    notes = []
+    if st.get("read_error"):
+        notes.append(f"latest read failed: {st['read_error']}")
+    if cov.get("notify_error"):
+        notes.append(f"front-door notify failing: {cov['notify_error']}")
+    if cov.get("quarantined"):
+        notes.append(f"{cov['quarantined']} malformed message(s) quarantined")
+    if cov.get("not_bootstrapped"):
+        notes.append(f"{len(cov['not_bootstrapped'])} agent(s) not on the switchboard yet")
     return Summary(known=True, asks=list(st["asks"]), mine=mine,
                    digest_version=st["digest_version"],
-                   not_bootstrapped=list(st["coverage"].get("not_bootstrapped", [])),
-                   checked_at=st["checked_at"])
+                   not_bootstrapped=list(cov.get("not_bootstrapped", [])),
+                   checked_at=st["checked_at"], notes=notes)
 
 
 def load(cfg: Config, transport, *, now: Optional[datetime] = None,
