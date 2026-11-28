@@ -27,6 +27,7 @@ members = [
     "fulcra-okf",
     "fulcra-prefs",
     "fulcra-purpleair",
+    "fulcra-switchboard",
     "fulcra-task-sync",
     "fulcra-todoist",
     "fulcra-vault",
@@ -905,6 +906,19 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.4,<8" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
 ]
+provides-extras = ["dev"]
+
+[[package]]
+name = "fulcra-switchboard"
+source = { editable = "packages/fulcra-switchboard" }
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pytest", marker = "extra == 'dev'" }]
 provides-extras = ["dev"]
 
 [[package]]

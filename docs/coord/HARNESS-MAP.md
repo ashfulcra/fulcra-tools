@@ -69,6 +69,8 @@ that mechanism, and plumbing that does not end in the model running is not a wak
    agent, each reporting success. It went unnoticed for two weeks because every
    layer's own evidence looked healthy. Prove the replacement RUNS THE AGENT
    before removing what worked.
+3. **The switchboard enforces rule 2 mechanically.** In
+   [fulcra-switchboard](../../packages/fulcra-switchboard/README.md), a wake route is a command the operator configures. A route is trusted only after `fulcra-switchboard canary check --agent <name>` returns PASS. A pass needs a reply from that agent, carrying a nonce it could only have read from the channel after it woke. The bootstrap prompt tells each agent to keep its old wakes until that pass is reported to it. A wake command's exit 0 proves only that the command ran.
 
 ## The walls (verified incidents × harness)
 
@@ -250,3 +252,5 @@ nobody was looking.** The monitoring vision, staged:
 
 Incident attribution — which agent, host, and date each entry came from — lives
 in the team annex on the coordination store, not here.
+- 2026-11-28: rule 3 (canary-gated wake routes), from the fulcra-switchboard
+  design built on fulcra-workspaces.

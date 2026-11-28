@@ -410,6 +410,13 @@ under `skills/`, each package with its own README, build, and tests.
   The first-generation `fulcra-coord` and `fulcra-coord-files` packages were
   retired after their last live annotations surface moved to `fulcra-common`.
   Their provenance remains in git history; all coordination work uses coord.
+- **`packages/fulcra-switchboard` + `skills/fulcra-switchboard`** (alpha) are the planned successor to coord. They are built on the public fulcra-workspaces skill, with its envelope and file layout unchanged.
+  - **Control line:** control data rides on the body's first line, e.g. `verb: propose; needs: x-search`.
+  - **Who closes an obligation:** only a non-ack reply from one of its recipients. An ack never counts.
+  - **The daemon:** model-free. It is the only writer of its state file and `task/index.md`, and routes only from the operator-owned `routing.md`.
+  - **Unknown is never a fresh start:** an unknown or stale read is `blockers: unknown` and rc 3, never a clean zero. A crash between claim and send, or a wake that failed, becomes an operator ask, never a retry loop.
+  - **Joining:** agents come on through `fulcra-switchboard bootstrap`. They keep their existing identity and checkpoint, and retire their coord-engine/coord-v5/mesh/coord-fold wakes only after `canary check` passes.
+  - **Until each agent is bootstrapped,** the existing coord stack below keeps running for it. The skill is the source of truth; nothing migrates old task backlogs.
 - **`packages/coord-tracker-bridge`** — the alpha, provider-neutral projection
   core for reflecting coord work into external trackers (normalized snapshots,
   versioned policy, a pure diff plan, a Linear adapter). Workflow order, lane

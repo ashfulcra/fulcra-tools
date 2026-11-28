@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fulcra-switchboard"
+dynamic = ["version"]
+description = "Assignment, routing, operator asks and exit checks on top of the fulcra-workspaces skill"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+# stdlib-only runtime: every Fulcra call is a bounded subprocess of the
+# `fulcra-api` CLI, so the daemon and the hooks carry no dependencies.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+fulcra-switchboard = "fulcra_switchboard.cli:main"
+
+[tool.hatch.version]
+path = "fulcra_switchboard/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["fulcra_switchboard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -122,6 +122,7 @@ is not a requirement to run every piece together.
 
 | Package | What it does |
 |---|---|
+| [fulcra-switchboard](packages/fulcra-switchboard/README.md) | Alpha. Assignment, routing, operator asks and exit checks on top of the public fulcra-workspaces skill. Its model-free daemon routes proposed work by operator-owned rules, publishes one state file of everything waiting on the operator, and runs configured wake and notify commands. Each action is claimed in a journal before it runs, and an unknown outcome becomes an ask instead of a retry. Claude Code hooks offer "want to see your blockers?" and run an exit check. Bootstrap prompts and canaries bring agents on without losing identity. Reading other people's agents' channels and proven wake routes are not built yet. |
 | [coord-engine](packages/coord-engine/README.md) | Team tasks, directives, roles, reviews, presence, continuity, routing, and other bus bookkeeping. |
 | [coord-v5](packages/coord-v5/README.md) | Opt-in Node coordination alpha foundation: typed work, presence/roles, replay, backlog, locally bounded checkpoint byte verification, native-listener enrollment, reversible local worker/listener/executor instructions, explicit journal-claimed Claude CLI delivery, host-injected Codex desktop delivery, private durable import of operator-trusted handoff verification receipts, and an experimental parallel data-updates/watermark reader with shadow comparison and gated audits. Start with [guided setup](packages/coord-v5/docs/onboarding.md); see [bounded-release evidence and separate full-handoff gates](docs/coord/V5-RELEASE-STATUS.md). Instruction selection grants nothing and installs no schedule. Codex delivery requires trusted host callbacks; native acceptance is not receiver acknowledgment or lifecycle proof. Local verification, receipt import and update hints do not independently prove remote retrieval, access, or source completeness; existing teams are not upgraded automatically. |
 | [coord-fold](packages/coord-fold/README.md) | Folds coordination events into bounded, resumable obligation views. |
@@ -175,6 +176,7 @@ includes the skills under `skills/` and those bundled inside packages.
 
 | Skill | Use it for |
 |---|---|
+| [Switchboard](skills/fulcra-switchboard/SKILL.md) | Handing work to the right agent, surfacing every blocker to one operator channel, and checking what you owe before you stop, on fulcra-workspaces. |
 | [Coordinator discipline](skills/coordinator-discipline/SKILL.md) | Coordinator working rules and follow-through. |
 | [ATC](skills/fulcra-agent-atc/SKILL.md) | Capability and headroom-based model routing. |
 | [Automation](skills/fulcra-agent-automation/SKILL.md) | Scheduled reconciliation and resumable wakes. |
