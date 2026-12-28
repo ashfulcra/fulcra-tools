@@ -56,6 +56,9 @@ you act as (see the [presence skill](../../skills/fulcra-agent-presence/SKILL.md
 | Fleet ops | `health` (two separate facts per host: `fresh` is SHARD RECENCY, `advanced` is whether the pass moved the index — every reconcile exit writes a shard, aborts included, so a fresh host can have advanced nothing; a shard without the field is UNKNOWN, never fine; each host also shows its `engine_build` against the store's fleet pin — `= pin`, `NOT the pin`, or `build UNKNOWN` — because the version label cannot distinguish builds) · `doctor` · `acceptance pair` · `forge` · `annotate` · `bus-v3 tag-provision` (register an identity's four timeline-tag dimensions — agent/platform/harness/model — in `_coord/bus-v3/tags.json`, so every event this agent writes is filterable in the Fulcra visual explorer; `model` is a declaration the engine cannot verify, and a switch is a cheap re-provision; it never writes an entry without the required `agent` tag, which would make every reader reject the registry, and it refuses a tag name over the platform's 30-character limit before creating anything) · `bus-v3 send` (the supported hand-send for a bare event — resolves the stream from the records authority and attaches those tags, which a raw `fulcra-api record` pipe cannot do) |
 | ATC (cap routing) | `route` · `usage` · `headroom` · `atc` · `dash` |
 
+Reminder tests use a relative UTC time so the scheduled item stays hidden
+until its due time regardless of when the suite runs.
+
 `coord-engine <verb> --help` for flags; most read verbs take `--json`. Sub-verb lists above are by concern, not exhaustive — the parser's help is the inventory. The
 [skills](../../skills) carry the procedures (when to run what, and why);
 per-verb command references live in each skill's `references/` directory.

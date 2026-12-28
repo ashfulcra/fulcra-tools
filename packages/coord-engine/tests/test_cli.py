@@ -597,7 +597,7 @@ def test_cli_inbox_ack_hides_before_reconcile(capsys):
 def test_cli_remind_hidden_until_when(capsys):
     import json as _j
     t = FakeTransport()
-    cli.main(["remind", "r", "amy", "2026-12-01T00:00:00Z", "Future chore"], transport=t)
+    cli.main(["remind", "r", "amy", _future_iso(days=1), "Future chore"], transport=t)
     cli.main(["reconcile", "r"], transport=t)
     capsys.readouterr()
     cli.main(["inbox", "r", "-a", "amy", "--json"], transport=t)
