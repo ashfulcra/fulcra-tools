@@ -24,7 +24,7 @@ import { categorize } from "./categorize";
 import { getChromeIdentity } from "./identity";
 import { extractPageMeta, type PageMeta } from "./content";
 import { addToOutbox, flushOutbox, captureOwner } from "./outbox";
-import { loadVisits, saveVisits as saveSessionVisits } from "./storage";
+import { loadVisits, saveVisits as saveSessionVisits, loadIgnoreList, saveIgnoreList, loadCategoryMap, saveCategoryMap } from "./storage";
 import {V1CaptureIngress} from "./relayless/v1CaptureIngress";
 import {snapshotV1JSON} from "./relayless/v1Http";
 import {sha256Hex} from "./relayless/sha256";
@@ -833,7 +833,6 @@ if (chrome.contextMenus) {
     let host: string;
     try { host = new URL(tab.url).hostname; } catch { return; }
     if (info.menuItemId === MENU_IGNORE) {
-      const { loadIgnoreList, saveIgnoreList } = await import("./storage");
       const list = await loadIgnoreList();
       if (!list.some((e) => e.pattern === host)) {
         await saveIgnoreList([
@@ -846,7 +845,6 @@ if (chrome.contextMenus) {
     const id = String(info.menuItemId);
     if (id.startsWith(MENU_CATEGORY_PREFIX)) {
       const slug = id.slice(MENU_CATEGORY_PREFIX.length);
-      const { loadCategoryMap, saveCategoryMap } = await import("./storage");
       const map = await loadCategoryMap();
       const existing = map.findIndex((m) => m.pattern === host);
       if (existing >= 0) map[existing] = { pattern: host, category: slug };
@@ -989,7 +987,6 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     // sites (Gmail, Calendar, Docs, AI chats, DM apps) collapse to a
     // single category event from the start instead of leaking
     // per-email / per-conversation titles + URLs.
-    const { loadCategoryMap, saveCategoryMap } = await import("./storage");
     const existing = await loadCategoryMap();
     await saveCategoryMap(mergeDefaults(existing));
     void chrome.tabs.create({ url: chrome.runtime.getURL("wizard.html") });

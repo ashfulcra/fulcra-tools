@@ -3,7 +3,7 @@
 import attention from "../../../fulcra_attention/v1_contract.json";
 import exclusions from "../../../../fulcra-common/fulcra_common/record_exclusions_contract.json";
 import { sha256Hex } from "./sha256";
-import {parseV1JSON} from "./v1Http";
+import {parseV1JSON} from "./v1Json";
 const contracts=freeze({attention,exclusions});
 export type V1EventFamily="attention"|"exclusions";
 function contractFor(family:V1EventFamily){
