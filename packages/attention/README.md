@@ -6,15 +6,13 @@ ordinary: *what was that article I read on Tuesday?* Capture depends on browser
 permissions, activity detection, and your privacy settings; this is not a record
 of every page you've ever opened. It belongs to the [unsupported monorepo](../../README.md).
 
-The capture pipeline is **fully relayless**: the Chrome extension signs in through your browser with an Auth0 device flow and POSTs records **directly to the Fulcra API** (`https://api.fulcradynamics.com/ingest/v1/record/batch`). There is no localhost daemon involvement, no pairing, no per-extension token, and no relay route. The Python package in this repo is now just the Fulcra Collect *pointer* plugin — a static signpost that tells the user to install the browser extension and sign in.
+The capture pipeline is **fully relayless**: the Chrome extension signs in through your browser with an Auth0 device flow and POSTs records **directly to the Fulcra API** (`https://api.fulcradynamics.com/ingest/v1/record/Event/<uuid>?api_version=v1`). There is no localhost daemon involvement, no pairing, no per-extension token, and no relay route. The Python package in this repo is now just the Fulcra Collect *pointer* plugin — a static signpost that tells the user to install the browser extension and sign in.
 
 ## Install with the Collect download
 
-The [Collect disk image](../../docs/collect.md#get-started-new-user) includes an
-optional Chrome Attention extension folder. Follow its included instructions to
-load it into Chrome, then sign in from the extension. Collect's Attention entry
-points to that setup; installing the Mac app alone does not start browser capture.
-The extension works independently of the Collect daemon.
+[Download Attention for Chrome](https://github.com/ashfulcra/fulcra-tools/releases/download/attention-v0.2.0/fulcra-attention-chrome.zip) separately from the Mac app.
+The 0.1.5 disk image contains only the signed Mac app and Applications shortcut.
+[Upgrade an existing extension in place](chrome/README.md#upgrading-to-020).
 
 For a source build, see the [Chrome README](chrome/README.md).
 
@@ -22,7 +20,7 @@ For a source build, see the [Chrome README](chrome/README.md).
 
 This package holds:
 
-- **`fulcra_attention/`** — the Fulcra Collect pointer plugin (`collect_plugin.py`). It does no collection: its description and Run Now receipt give installer users the steps for loading the extension folder from the disk image and signing in through the browser. No credentials, setup wizard, or definition binding.
+- **`fulcra_attention/`** — the Fulcra Collect pointer plugin (`collect_plugin.py`). It does no collection: its description and Run Now receipt give installer users the steps for loading the extension folder from the unzipped download and signing in through the browser. No credentials, setup wizard, or definition binding.
 - **`chrome/`** — Chrome MV3 extension. Foreground-only capture, optional sharper-AFK content script, onboarding wizard, right-click context menu, branded UI. This is where all the real work happens — sign-in, definition resolution, and direct-to-Fulcra ingest. See [chrome/README.md](chrome/README.md) for build + load instructions and [local style resources](chrome/README.md#local-style-resources-development).
 - **[`safari/`](safari/)** — macOS and iOS containing apps and Safari extensions,
   sharing the browser capture code with native authentication and device identity.
@@ -32,25 +30,25 @@ This package holds:
 Setup happens entirely in the browser extension. Collect only shows the loading
 instructions in the plugin description and its **Run Now** receipt.
 
-With the Collect download, reopen `Fulcra-Collect-macOS-arm64.dmg`. Open
+Extract the Chrome extension ZIP into a permanent folder. Open
 `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and
-select the **Fulcra Attention Extension** folder in the disk image.
+select the **fulcra-attention-chrome** folder containing manifest.json.
 
 For a source checkout, run `npm ci && npm run build` in [`chrome/`](chrome/),
 then load `chrome/dist/` instead.
 
 Open the extension and click **Connect to Fulcra**. Approve the browser sign-in
-page, choose the Fulcra Attention definition to use or create a new one, and
+page, choose the Attention Event or set up the shared Event, and
 name this browser. Finish the wizard.
 
 From then on the extension captures and ingests on its own, straight to the Fulcra API.
 
 ## Architecture
 
-- **Relayless, direct-to-cloud.** The extension POSTs batches to `https://api.fulcradynamics.com/ingest/v1/record/batch` with a Bearer token obtained from its own Auth0 device-flow sign-in. No daemon, no loopback endpoint, no pairing handshake. See `chrome/src/relayless/` (`oidc.ts`, `signIn.ts`, `relaylessSender.ts`, `ensureDefinition.ts`, `wire.ts`, `config.ts`).
+- **Relayless, direct-to-cloud.** The extension POSTs Attention Events to `https://api.fulcradynamics.com/ingest/v1/record/Event/<uuid>?api_version=v1` with a Bearer token obtained from its own Auth0 device-flow sign-in. No daemon, no loopback endpoint, no pairing handshake. See `chrome/src/relayless/` (`oidc.ts`, `signIn.ts`, `eventDelivery.ts`, `v1Destination.ts`, `v1Wire.ts`, `config.ts`).
 - **Per-device identity.** Every install carries an identity slug, and it is obtained two different ways depending on the browser. **Chrome** asks: onboarding will not continue until you name the browser, and that label both slugifies into a `machine:<slug>` tag and folds into the source_id. It is prefilled from the signed-in email (`<email> browser`) and editable in the wizard / popup. **Safari** does not ask: the containing app mints an automatic per-installation identity on first use and stores it in the shared App Group, because Safari has no onboarding wizard and iOS will not hand an app the user's device name without a specially-granted entitlement. Naming a Safari device is therefore *optional and additive* — the distinctness below holds with or without a name; a name only adds the readable `machine:<slug>` tag.
-- **Each accepted event** becomes one `DurationAnnotation` under the resolved `Attention` definition, tagged `attention` + `web` (plus the `machine:<slug>` tag when a human label is set — so Chrome records carry it, and Safari records carry it only once you name that device).
-- **Source-id namespace.** `com.fulcra.attention.v3.<sha256(scrubbed_key|start_time_second|identitySlug)[:16]>`. Different identity slugs make the same URL and second produce distinct source IDs; Chrome labels must therefore resolve to distinct slugs. Dedup is server-side on source_id; the extension also keeps a client-side sent-set to avoid re-POSTing.
+- **Each Chrome capture** becomes one v1 Event under the resolved `Attention` type, tagged `attention` + `web` (plus the `machine:<slug>` tag when a human label is set — so Chrome records carry it, and Safari records carry it only once you name that device).
+- **Source-id namespace.** `com.fulcra.attention.v3.<sha256(scrubbed_key|start_time_second|identitySlug)[:16]>`. Different identity slugs make the same URL and second produce distinct source IDs; Chrome labels must therefore resolve to distinct slugs. Chrome derives the record UUID from the destination and primary source and reconciles the saved action before retrying.
 
   > **Identity needs care.** Safari's automatic identity lives in the App Group
   > container; deleting that data and reinstalling creates a new identity. A name
@@ -128,7 +126,11 @@ App Store Connect rejects a repeat.
 
 ### v1 contract development
 
-The installed/default Chrome and Safari senders still use the legacy transport.
+Chrome 0.2.0 uses owned v1 Events for live and browser history captures.
+Existing users need to reload the unpacked extension and enable read protection
+in each Chrome profile. See the [upgrade steps](chrome/README.md#upgrading-to-020).
+Safari retains its separate native transport. The opt-in worker-auth experiment
+below stays disabled. Its development notes describe earlier implementation stages.
 An opt-in [schema contract](fulcra_attention/v1_contract.json),
 [Python builder](fulcra_attention/v1.py), [TypeScript encoder](chrome/src/relayless/v1Wire.ts)
 and [Swift encoder](<safari/FulcraAttention/macOS (App)/V1Wire.swift>) now declare

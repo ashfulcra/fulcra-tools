@@ -99,8 +99,11 @@ The attention extension is loaded manually in Chrome:
   4. Click "Load unpacked" and choose the folder you copied in step 1.
   5. Click the Fulcra Attention icon in the toolbar and sign in.
 
-The extension sends data straight to Fulcra on its own — nothing else to
-configure.
+Choose the Attention Event and a distinct label for each browser.
+For an upgrade, back up and replace the original extension folder in place.
+In each Chrome profile, use Reload on chrome://extensions and click Enable v1
+Events in the extension popup when prompted. Keep the original browser label.
+Skip the optional browser history scan if your history was already imported.
 
 
 Questions or trouble: support@fulcradynamics.com

@@ -1,194 +1,90 @@
-// chrome/tests/outbox-relayless.test.ts
-//
-// The relayless transport branch of the outbox flush. Uses the global
-// chrome.storage mock (setup.ts) because TokenStore / SentSet /
-// ensureAttentionDefinitionAndTags all default to chrome.storage.local. We
-// seed the token set + the resolved-attention cache directly and mock the
-// global fetch so no network is touched.
+// @vitest-environment node
+import {beforeEach, expect, test, vi} from "vitest";
+import {actorFixture, ACCOUNT, TARGET, TAG} from "./relayless/v1ActionActorFixture";
+import {EXTENSION_ID} from "./relayless/v1ReadProtectionFixture";
+import {addToOutbox, flushOutbox} from "../src/outbox";
+import {loadOutbox} from "../src/storage";
 
-import { describe, test, expect, beforeEach, vi } from "vitest";
-import { addToOutbox, flushOutbox } from "../src/outbox";
-import { loadOutbox } from "../src/storage";
-import { INGEST_BATCH_URL, TOKEN_URL } from "../src/relayless/config";
-import { mockFetch } from "./relayless/memStorage";
-import type { AttentionEvent } from "../src/types";
-
-function makeEvent(url = "https://x.com/"): AttentionEvent {
-  return {
-    url, title: "T", og_description: null, favicon_url: null,
-    category: null, chrome_identity: null, og_type: null, lang: null,
-    start_time: "2026-05-18T14:00:00Z", end_time: "2026-05-18T14:05:00Z",
-    client: "fulcra-attention-chrome/0.1.0",
-  };
+const WEB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+async function signIn(owner = ACCOUNT) {
+  const claims = Buffer.from(JSON.stringify({"fulcradynamics.com/userid": owner, exp: 4102444800})).toString("base64url");
+  await chrome.storage.local.set({relaylessTokens: {
+    accessToken: "synthetic." + claims + ".signature", refreshToken: null, expiresAt: 4102444800000,
+  }});
 }
-
-/** Seed a non-expired token set into the global chrome.storage.local under
- * the TokenStore key. */
-async function seedToken() {
-  await chrome.storage.local.set({
-    relaylessTokens: {
-      accessToken: "ACCESS",
-      refreshToken: "REFRESH",
-      expiresAt: Date.now() + 3_600_000,
-    },
-  });
-}
-
-/** Seed the resolved attention cache so ensure makes no network calls. */
-async function seedResolved() {
-  await chrome.storage.local.set({
-    relaylessResolvedAttention: {
-      definitionId: "def-1",
-      tagIds: ["tag-attn", "tag-web"],
-    },
-  });
-}
-
-async function getError() {
-  const r = await chrome.storage.local.get("lastIngestError");
-  return r.lastIngestError as { kind: string } | undefined;
-}
-
 beforeEach(async () => {
   await chrome.storage.local.clear();
+  Object.defineProperty(navigator, "locks", {configurable: true,
+    value: {request: (_: string, run: () => Promise<void>) => run()}});
 });
-
-describe("flushOutbox — relayless ingest", () => {
-  test("with a valid token + resolved ids, sends to ingest and clears the outbox", async () => {
-    await seedToken();
-    await seedResolved();
-    await addToOutbox(makeEvent("https://a.com/"));
-    await addToOutbox(makeEvent("https://b.com/"));
-
-    const f = mockFetch(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", f);
-
-    await flushOutbox();
-
-    // POSTed to the cloud ingest endpoint (not the localhost relay).
-    const ingestCalls = f.mock.calls.filter(
-      (c): c is [RequestInfo | URL, RequestInit] => String(c[0]) === INGEST_BATCH_URL,
-    );
-    expect(ingestCalls.length).toBe(1);
-    const init = ingestCalls[0][1];
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer ACCESS");
-    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/x-jsonl");
-    // Both events in one JSONL batch.
-    expect((init.body as string).split("\n")).toHaveLength(2);
-
-    // Outbox cleared; error state cleared.
-    expect(await loadOutbox()).toHaveLength(0);
-    expect(await getError()).toBeUndefined();
+async function fixture() {
+  const f = await actorFixture();
+  vi.stubGlobal("indexedDB", f.indexedDB);
+  Object.assign(chrome.runtime, {id: EXTENSION_ID});
+  Object.assign(chrome, {declarativeNetRequest: f.protection.dnr});
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/tag/name/attention")) return Response.json({id: TAG, userid: ACCOUNT});
+    if (path.includes("/tag/name/machine") || path.endsWith("/tag/id/" + ACCOUNT)) return Response.json({id: ACCOUNT, userid: ACCOUNT});
+    if (path.endsWith("/tag/name/web") || path.endsWith("/tag/id/" + WEB)) {
+      return Response.json({id: WEB, userid: ACCOUNT});
+    }
+    return f.transport(url, init);
   });
-
-  test("no token → needs-sign-in (unauthorized), events retained, no ingest POST", async () => {
-    // No seedToken().
-    await seedResolved();
-    await addToOutbox(makeEvent());
-    const f = mockFetch(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", f);
-
-    await flushOutbox();
-
-    expect(await loadOutbox()).toHaveLength(1); // retained
-    expect((await getError())?.kind).toBe("unauthorized");
-    const ingestCalls = f.mock.calls.filter((c) => String(c[0]) === INGEST_BATCH_URL);
-    expect(ingestCalls.length).toBe(0);
-  });
-
-  test("ingest 401 → unauthorized, events retained", async () => {
-    await seedToken();
-    await seedResolved();
-    await addToOutbox(makeEvent());
-    const f = mockFetch(async () => new Response("", { status: 401 }));
-    vi.stubGlobal("fetch", f);
-
-    await flushOutbox();
-
-    expect(await loadOutbox()).toHaveLength(1);
-    expect((await getError())?.kind).toBe("unauthorized");
-  });
-
-  test("ingest network failure → unreachable, events retained", async () => {
-    await seedToken();
-    await seedResolved();
-    await addToOutbox(makeEvent());
-    const f = mockFetch(async () => { throw new TypeError("network"); });
-    vi.stubGlobal("fetch", f);
-
-    await flushOutbox();
-
-    expect(await loadOutbox()).toHaveLength(1);
-    expect((await getError())?.kind).toBe("unreachable");
-  });
-
-  test("empty outbox with token clears a stale unreachable", async () => {
-    await seedToken();
-    await seedResolved();
-    await chrome.storage.local.set({ lastIngestError: { kind: "unreachable", at: 1 } });
-    const f = mockFetch(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", f);
-
-    await flushOutbox();
-
-    expect(await getError()).toBeUndefined();
-  });
-
-  test("ingest 401 on a still-fresh token → force-refresh + retry succeeds, outbox cleared", async () => {
-    // Token is NOT stale by the local clock, but the server has revoked it:
-    // the first ingest POST returns 401. The outbox getToken adapter must
-    // honor force:true and refresh via the refresh grant, then the retry POST
-    // (carrying the refreshed token) succeeds. Exactly one real refresh.
-    await seedToken(); // fresh, non-expired
-    await seedResolved();
-    await addToOutbox(makeEvent());
-
-    let ingestCalls = 0;
-    let refreshCalls = 0;
-    const f = mockFetch(async (input, init) => {
-      const url = String(input);
-      if (url === TOKEN_URL) {
-        refreshCalls += 1;
-        return new Response(
-          JSON.stringify({ access_token: "REFRESHED", expires_in: 3600 }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      if (url === INGEST_BATCH_URL) {
-        ingestCalls += 1;
-        const auth = (init?.headers as Record<string, string>).Authorization;
-        // First POST uses the stale-but-fresh token and is rejected; the
-        // forced refresh swaps it for REFRESHED, which the API accepts.
-        return auth === "Bearer REFRESHED"
-          ? new Response("{}", { status: 200 })
-          : new Response("", { status: 401 });
-      }
-      return new Response("{}", { status: 200 });
-    });
-    vi.stubGlobal("fetch", f);
-
-    await flushOutbox();
-
-    expect(ingestCalls).toBe(2); // 401 then retry
-    expect(refreshCalls).toBe(1); // exactly one real refresh
-    expect(await loadOutbox()).toHaveLength(0); // sent, cleared
-    expect(await getError()).toBeUndefined();
-    // The refreshed token is persisted for next time.
-    const stored = (await chrome.storage.local.get("relaylessTokens"))
-      .relaylessTokens as { accessToken: string };
-    expect(stored.accessToken).toBe("REFRESHED");
-  });
-
-  test("ensure failure (network) when uncached → unreachable, events retained", async () => {
-    await seedToken();
-    // No seedResolved() → ensure must hit the API, which fails.
-    await addToOutbox(makeEvent());
-    const f = mockFetch(async () => { throw new TypeError("network"); });
-    vi.stubGlobal("fetch", f);
-
-    await flushOutbox();
-
-    expect(await loadOutbox()).toHaveLength(1);
-    expect((await getError())?.kind).toBe("unreachable");
-  });
+  await chrome.storage.local.set({settings: {identityLabel: "Example"}});
+  await signIn();
+  await addToOutbox(f.entry.event);
+  return f;
+}
+test("worker sends a native Event and settles after exact readback", async () => {
+  const f = await fixture();
+  await flushOutbox();
+  const posts = f.calls.filter(c => c.init.method === "POST");
+  expect(posts).toHaveLength(1);
+  expect(new URL(posts[0].url).pathname).toBe("/ingest/v1/record/" + TARGET);
+  expect(JSON.parse(String(posts[0].init.body))).toMatchObject({tags: [TAG, WEB, ACCOUNT], service: "web"});
+  expect(await loadOutbox()).toEqual([]);
+});
+test("ambiguous ingest is reconciled without repeating the POST", async () => {
+  const f = await fixture();
+  f.state.mode = "lost";
+  await flushOutbox();
+  f.state.mode = "ok";
+  await flushOutbox();
+  expect(await loadOutbox()).toEqual([]);
+  expect(f.calls.filter(c => c.init.method === "POST")).toHaveLength(1);
+});
+test("a different account cannot inherit a queued capture", async () => {
+  const f = await fixture();
+  await signIn(WEB);
+  await flushOutbox();
+  expect(await loadOutbox()).toHaveLength(1);
+  expect(f.calls).toEqual([]);
+});
+test("an unbound legacy item cannot be relabeled by a fresh sign in", async () => {
+  const f = await fixture();
+  const [{payload}] = await loadOutbox();
+  await chrome.storage.local.set({outbox: [{payload, id: "legacy", queuedAt: 0, attempts: 0}]});
+  await flushOutbox();
+  expect(await loadOutbox()).toHaveLength(1);
+  expect(f.calls).toEqual([]);
+});
+test("incomplete readback leaves the original queue intact", async () => {
+  const f = await fixture();
+  f.state.persist = false;
+  const original = await loadOutbox();
+  await flushOutbox();
+  await flushOutbox();
+  expect(await loadOutbox()).toEqual(original);
+  expect(f.calls.filter(c => c.init.method === "POST")).toHaveLength(1);
+});
+test("sign out and paused collection both retain queued data", async () => {
+  const f = await fixture();
+  await chrome.storage.local.set({settings: {enabled: false}});
+  await flushOutbox();
+  await chrome.storage.local.remove("relaylessTokens");
+  await flushOutbox();
+  expect((await chrome.storage.local.get("lastIngestError")).lastIngestError.kind).toBe("unauthorized");
+  expect(await loadOutbox()).toHaveLength(1);
+  expect(f.calls).toEqual([]);
 });

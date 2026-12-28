@@ -41,7 +41,7 @@ const ensureImpl = {
   chooseAttentionDestination: vi.fn(async () => ({ definitionId: "d", tagIds: [] })),
   createAttentionDestination: vi.fn(async () => ({ definitionId: "d", tagIds: [] })),
 };
-vi.mock("../src/relayless/ensureDefinition", () => ({
+vi.mock("../src/relayless/eventDelivery", () => ({
   clearResolvedAttention: vi.fn(async () => undefined),
   ATTENTION_DEFINITION_NAME: "Attention",
   listAttentionDestinations: (...a: unknown[]) => ensureImpl.listAttentionDestinations(...(a as [])),
@@ -306,7 +306,7 @@ describe("Wizard destination step — relayless", () => {
     const { container } = await gotoDestinationStep();
 
     // Create option is the default selection when nothing exists.
-    expect(container.textContent).toContain("Create a new Attention annotation");
+    expect(container.textContent).toContain("Set up the shared Attention Event");
 
     await setTextInput(container, "Home iMac");
     await clickButton(container, "Continue");

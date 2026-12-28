@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { loadOutbox } from "../storage";
 import { requestFlush } from "../flushRequest";
 
-interface IngestError { kind: "unauthorized" | "unreachable"; at: number; }
+interface IngestError { kind: "unauthorized" | "unreachable" | "setup" | "held"; at: number; }
 
 /**
  * Top-of-popup status banner. Rolls several states into one:
@@ -18,6 +18,7 @@ export function Banner() {
   const [err, setErr] = useState<IngestError | null>(null);
   const [queued, setQueued] = useState(0);
   const [flushing, setFlushing] = useState(false);
+  const [setupFailed, setSetupFailed] = useState(false);
 
   useEffect(() => {
     let stopped = false;
@@ -45,6 +46,23 @@ export function Banner() {
     setTimeout(() => setFlushing(false), 500);
   }
 
+  if (err?.kind === "setup") {
+    return <div className="banner banner-warn">{queued} queued.
+      <button onClick={async () => {
+        try {
+          const result = await chrome.runtime.sendMessage({type: "attention-event-v1", version: 1,
+            command: "protection-setup", payload: null});
+          if (!result?.ok) throw new Error();
+          setSetupFailed(false);
+          flushNow();
+        } catch { setSetupFailed(true); }
+      }}>Enable v1 Events</button>
+      {setupFailed && <a target="_blank" href="wizard.html">Open Attention setup</a>}</div>;
+  }
+  if (err?.kind === "held") {
+    return <div className="banner banner-warn">{queued} held. Check the original account and browser identity.
+      Older entries without an account stay on this device.</div>;
+  }
   if (err?.kind === "unauthorized") {
     return (
       <div className="banner banner-error">

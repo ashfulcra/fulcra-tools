@@ -9,7 +9,7 @@ import {v1HeldMode} from "../relayless/v1AuthClient";
 import {loadSettings} from "../storage";
 import {sha256Hex} from "../relayless/sha256";
 import {scrubTitle} from "../title-scrub";
-import { addToOutbox } from "../outbox";
+import { addToOutbox, captureOwner } from "../outbox";
 import { requestFlush } from "../flushRequest";
 import { categorize } from "../categorize";
 import { isIgnored } from "../ignore";
@@ -34,6 +34,7 @@ export async function backfillHistory(
   opts: { onProgress?: (done: number, total: number) => void } = {},
 ): Promise<number> {
   if(await v1HeldMode())return backfillHeld(groups,opts);
+  const capture = {owner: await captureOwner(), identityLabel: (await loadSettings()).identityLabel};
   // Pre-flatten so we can report total + progress accurately.
   const rows: ScannedUrl[] = [];
   for (const g of groups) for (const u of g.urls) rows.push(u);
@@ -71,11 +72,11 @@ export async function backfillHistory(
       chrome_identity: identity,
       og_type: null,
       lang: null,
-      start_time: toIsoSecondZ(startMs),
-      end_time: toIsoSecondZ(endMs),
+      start_time: toIsoZ(startMs),
+      end_time: toIsoZ(endMs),
       client: BACKFILL_CLIENT,
     };
-    await addToOutbox(payload);
+    await addToOutbox(payload, capture);
     queued += 1;
     if (opts.onProgress) opts.onProgress(queued, unique.length);
   }
@@ -91,8 +92,8 @@ export async function backfillHistory(
   return queued;
 }
 
-function toIsoSecondZ(ms: number): string {
-  return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(".000", "");
+function toIsoZ(ms: number): string {
+  return new Date(ms).toISOString().replace(".000", "");
 }
 
 async function backfillHeld(groups:DomainGroup[],opts:{onProgress?:(done:number,total:number)=>void}):Promise<number>{

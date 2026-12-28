@@ -1,19 +1,23 @@
 # AGENTS.md — autoloaded by Aider / Cursor / Continue.dev / Claude Code / OpenHands
 
-fulcra-attention is **fully relayless**. The real work lives in the Chrome MV3 extension under `chrome/`: it signs in with an Auth0 device flow and POSTs records **directly to the Fulcra API** (`https://api.fulcradynamics.com/ingest/v1/record/batch`). There is no localhost daemon involvement, no pairing, no per-extension token, and no relay route — the relay-era Python backend (CLI / `ingest.py` / `fulcra.py` / `state.py`) has been retired.
+fulcra-attention is **fully relayless**. The real work lives in the Chrome MV3 extension under `chrome/`: it signs in with an Auth0 device flow and POSTs records **directly to the Fulcra API** (`https://api.fulcradynamics.com/ingest/v1/record/Event/<uuid>?api_version=v1`). There is no localhost daemon involvement, no pairing, no per-extension token, and no relay route — the relay-era Python backend (CLI / `ingest.py` / `fulcra.py` / `state.py`) has been retired.
 
 The Python package (`fulcra_attention/`) is now just the Fulcra Collect *pointer* plugin (`collect_plugin.py`): it does no collection and only surfaces an "Attention" entry that tells the user to install the browser extension and sign in via the browser.
 
-Development has an opt-in [v1 contract](fulcra_attention/v1_contract.json) and
+Chrome 0.2.0 uses [event delivery](chrome/src/relayless/eventDelivery.ts)
+with its existing token store. Keep the separate experimental worker owner
+held. A profile must explicitly enable its read rules. Preserve its original
+folder, queue and browser label. An unowned legacy capture stays local.
+
+Earlier development introduced an opt-in [v1 contract](fulcra_attention/v1_contract.json) and
 [Python](fulcra_attention/v1.py), [TS](chrome/src/relayless/v1Wire.ts) and
-[Swift](<safari/FulcraAttention/macOS (App)/V1Wire.swift>) pure encoders. Default
-senders remain legacy. The opt-in [IndexedDB journal](chrome/src/relayless/v1Journal.ts)
+[Swift](<safari/FulcraAttention/macOS (App)/V1Wire.swift>) pure encoders. Safari retains native delivery. The opt-in [IndexedDB journal](chrome/src/relayless/v1Journal.ts)
 provides transactional account/generation transitions and durable Event creation
 intents. It does not verify a principal: bind it only after API identity proof.
 Never reset an unresolved intent after a lost response or treat a same-account
 new generation as permission to POST again; reconcile the original intent.
 Preserve generations, use strict write durability and fail loudly on unreadable
-state/capacity. Default writers remain legacy. The source-only
+state/capacity. The experimental writer stays held. The source-only
 [Chrome worker auth owner](README.md#worker-auth-owner-development) routes actual
 opted-in auth/settings publishers through versioned commands, private finite
 receipts and bounded concrete operation lifetimes. Broker IndexedDB owns

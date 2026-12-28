@@ -110,8 +110,9 @@ Collect's migration to v1 Event/Metric datatypes is in progress. The published
 0.1.5 beta includes the shared validation boundary and Python record producers,
 with verified signed-upgrade background credential access. Trakt credentials
 use one Keychain bundle; legacy items remain intact and ordinary reads never
-prompt or migrate them. Browser v1 activation, complete historical conversion
-and source-host retirement remain incomplete. See the
+prompt or migrate them. [Attention 0.2.0 for Chrome](https://github.com/ashfulcra/fulcra-tools/releases/tag/attention-v0.2.0)
+ships separately and writes native v1 Events. [Upgrade each browser profile in place](packages/attention/chrome/README.md#upgrading-to-020).
+Historical conversion and host cutover depend on the installation. See the
 [migration status](docs/collect-v1.md).
 
 Every directory under `packages/` is listed here. Each README covers that

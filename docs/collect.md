@@ -96,7 +96,7 @@ separate browser extension.
 | [Local folders and meeting transcripts](../packages/local-sources/README.md) | Two bundled plugins with a native folder picker, preview, bounded additive sync, and no provider sign-in. |
 | [Notion pages](../packages/notion/README.md) | Selected page content copied as Markdown. Preview on by default; internal connection setup requires a workspace owner. Bundled, with live verification pending. |
 | [PurpleAir](how-do-i-get-my-data.md#air-quality-purpleair) | Readings from the cloud API or sensors on your local network. |
-| [Fulcra Attention](../packages/attention/README.md) | A setup entry for the separate Chrome extension. The extension sends browsing activity directly to Fulcra and signs in separately. Its install folder is included in the disk image. |
+| [Fulcra Attention](../packages/attention/README.md) | A setup entry for the separate Chrome extension. The extension sends browsing activity directly to Fulcra and signs in separately. [Download the Chrome extension](https://github.com/ashfulcra/fulcra-tools/releases/download/attention-v0.2.0/fulcra-attention-chrome.zip) separately from the 0.1.5 disk image. |
 
 The [source guide](how-do-i-get-my-data.md) has permissions, credentials, import
 formats, and known gaps. These sources have different setup requirements and

@@ -5,19 +5,31 @@ browsing time and available page metadata, subject to permissions and your
 privacy settings, and POSTs records directly to Fulcra. It works independently
 of the Collect daemon. This is part of the [unsupported monorepo](../../../README.md).
 
-The extension signs in through your browser with an Auth0 device flow and gets its own Bearer token. It then resolves an "Attention" annotation definition and ingests on its own. No `chrome.storage`-side port config — there is no daemon to point at.
+The extension signs in through your browser with an Auth0 device flow and gets its own Bearer token. It then resolves an owned "Attention" v1 Event and ingests on its own. No `chrome.storage`-side port config — there is no daemon to point at.
+
+## Upgrading to 0.2.0
+
+Keep the original unpacked extension folder and browser profile. Back up the
+folder, replace its contents with the new build, then click **Reload** on
+`chrome://extensions/`. Do this in each profile. Keep the same browser label.
+Click **Enable v1 Events** in the popup when prompted. This installs rules for
+verifying Fulcra readback. The extension retains unmatched or unowned legacy
+queue entries locally. A new sign-in cannot assign them to an account.
+
+Events go directly to an owned `Event/<uuid>`. A successful upload alone does
+not clear a capture. The worker checks exact readback and permanent exclusions.
+The optional history scan estimates time from browser history and is separate
+from migrating previously uploaded annotations. Skip it when upgrading.
 
 ## Install — prebuilt (no Node toolchain)
 
-The [Collect disk image](../../../docs/collect.md#get-started-new-user) includes
-an optional Chrome extension folder with loading instructions. A separately
-published `fulcra-attention-chrome.zip` can be loaded the same way:
+[Download the Chrome extension ZIP](https://github.com/ashfulcra/fulcra-tools/releases/download/attention-v0.2.0/fulcra-attention-chrome.zip). It ships separately from Collect 0.1.5.
 
 1. Open the [**Releases** page](https://github.com/ashfulcra/fulcra-tools/releases) and choose an `attention-v*` release that includes `fulcra-attention-chrome.zip`.
 2. Unzip it — you get a `fulcra-attention-chrome/` folder.
 3. Open `chrome://extensions/` and turn on **Developer mode** (top-right toggle).
 4. Click **Load unpacked** and select the unzipped **`fulcra-attention-chrome/`** folder.
-5. Open the extension and click **Connect to Fulcra**. Approve the browser sign-in page (Auth0 device flow); you're returned to the wizard. Choose the **destination** — the Fulcra "Attention" annotation definition to save into, or create a fresh one — and **name this browser** (its per-browser identity label). Finish the wizard and capture begins.
+5. Open the extension and click **Connect to Fulcra**. Approve the browser sign-in page (Auth0 device flow); you're returned to the wizard. Choose the **destination** — your owned Attention Event, or set up the shared Event — and **name this browser** (its per-browser identity label). Finish the wizard and capture begins.
 
 These are unpacked-extension instructions. They do not provide Chrome Web Store
 installation or automatic updates. For another build, replace the folder and
@@ -138,9 +150,9 @@ workflow artifact without publishing a release.
 - `src/categorize.ts` / `src/ignore.ts` — User-driven Tier 2 (categorize) and Tier 3 (ignore). Both default to empty; right-click "Fulcra Attention → Ignore this domain" / "Categorize as …" populate them inline.
 - `src/identity.ts` — chrome_identity capture (Google account email or popup label override). Supports N>2 contexts (per-company Google accounts, free-text fallback).
 - `src/content.ts` — Page-meta extractor (title, og:description, og:type, favicon, html lang). Injected on demand at visit close, not persistent.
-- `src/outbox.ts` — Write-ahead queue in `chrome.storage.local`. POSTs batches **directly to the Fulcra API** (`https://api.fulcradynamics.com/ingest/v1/record/batch`) with the device-flow Bearer token, via `src/relayless/relaylessSender.ts`. Retries on alarm ticks every minute. Writes `lastIngestError` on 401 / repeated failures so the popup can surface a "Reconnect" / "Fulcra unreachable" banner and the toolbar icon can swap to its error variant.
-- `src/relayless/` — The direct-to-Fulcra path: `oidc.ts` / `signIn.ts` (Auth0 device-flow sign-in), `relaylessSender.ts` (batch POST to the ingest endpoint), `ensureDefinition.ts` (resolve / create the "Attention" annotation definition), `wire.ts` (record wire-format), `config.ts` (API + auth config).
-- `src/wizard/` — Onboarding flow built on the device-flow sign-in (welcome → **Connect to Fulcra** → choose destination definition → name this browser → history scan → bulk-exclude → optional heartbeat consent → optional backfill → done with deeplink to fulcra.ai context dashboard).
+- `src/outbox.ts` saves captures locally before delivery. Entries without a verified owner remain on the device.
+- `src/relayless/eventDelivery.ts` resolves the owned Event and tags, checks exclusions and verifies readback using the per-account IndexedDB journal.
+- `src/wizard/` — Onboarding flow built on the device-flow sign-in (welcome → **Connect to Fulcra** → choose Attention Event → name this browser → history scan → bulk-exclude → optional heartbeat consent → optional backfill → done with deeplink to fulcra.ai context dashboard).
 - `src/popup/` — React popup: pause control (15 m / 30 m / 1 h / indefinite), sign-in status, today's counts, live last-5 stream, inline Tier 2 category editor, ignore list, heartbeat toggle, identity label.
 - `src/options/` — Placeholder page that points back at the popup as the day-to-day surface.
 
@@ -154,9 +166,9 @@ paste a storage dump into an issue. There is no daemon-side configuration file.
 |---|---|
 | `chrome.storage.local["settings"]` | enabled, identity label, onboarded, pausedUntil, heartbeatEnabled |
 | `chrome.storage.local["relaylessTokens"]` | access/refresh tokens and expiry metadata |
-| `chrome.storage.local["relaylessResolvedAttention"]` | resolved definition ID and tag IDs |
+| IndexedDB | per-account Event destination, policy and delivery journal |
 | `chrome.storage.local["outbox"]` | pending POST queue |
-| `chrome.storage.local["lastIngestError"]` | `{kind: "unauthorized" \| "unreachable", at}` or absent |
+| `chrome.storage.local["lastIngestError"]` | `{kind: "unauthorized" \| "unreachable" \| "setup" \| "held", at}` or absent |
 | `chrome.storage.local["categoryMap"]` | Tier 2 domain → category mappings |
 | `chrome.storage.local["recentEmitted"]` | last 10 events for popup display |
 | `chrome.storage.local["counts"]` | today's logged / categorized / ignored counters |
@@ -177,7 +189,7 @@ After install + **Connect to Fulcra** sign-in:
 1. Open a fresh tab → visit `https://example.com/`
 2. Open another fresh tab → visit `https://example.org/`
 3. Open the popup. The "Last 5 captured" stream should show one of those (depending on which closed first).
-4. Open your chosen Attention definition in Fulcra and confirm those events
+4. Open your chosen Attention Event in Fulcra and confirm those events
    appear. A local popup entry alone does not prove cloud delivery.
 
 ## Roadmap

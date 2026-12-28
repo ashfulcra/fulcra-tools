@@ -263,24 +263,14 @@ may need review. [Setup and limitations](../packages/todoist/README.md).
 
 ## Browser activity (Fulcra Attention)
 
-- **Live (browser extension)** — the Fulcra Attention browser
-  extension, which is fully relayless: it watches your tabs (which are
-  open, which is active, when you're idle) and POSTs events **directly
-  to the Fulcra API** (`https://api.fulcradynamics.com/ingest/v1/record/batch`).
-  There is no localhost daemon, no pairing, and no shared token. The
-  extension signs you in through your browser with an Auth0 device flow
-  and ingests on its own. **Chromium browsers only** (Chrome / Edge /
-  Brave / Arc / Vivaldi); Firefox and Safari are not supported yet.
+[Fulcra Attention for Chrome](../packages/attention/chrome/README.md) signs in
+through your browser and sends foreground visits directly to your owned v1
+Attention Event. The Collect app has a setup link. The extension runs independently.
 
-  To set it up: build with `npm run build` in `packages/attention/chrome/`, load
-  `dist/` as an unpacked extension (`chrome://extensions` → Developer
-  mode → Load unpacked), then open the extension and click **Connect to
-  Fulcra**. Approve the browser sign-in page, choose the **destination**
-  (the Attention annotation definition to save into, or create a new
-  one) and **name this browser** (its per-browser identity label), and
-  you're done — records flow straight to Fulcra. The `attention-relay`
-  entry in Fulcra Collect is now just a pointer to these steps; nothing
-  is configured there.
+[Download the Chrome ZIP](https://github.com/ashfulcra/fulcra-tools/releases/tag/attention-v0.2.0).
+For an existing installation, replace the folder contents in place and reload
+the extension in each profile. Keep each browser label. Choose **Enable v1 Events**
+when prompted. Skip the optional scan if you already imported your visits.
 
 ## Gmail
 
