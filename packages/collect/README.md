@@ -129,7 +129,11 @@ fallback or reuse old annotation-definition IDs as v1 destinations. Keep
 `v1-type-creations.sqlite` with the private Collect home during cutover. The
 [coverage matrix](../../docs/collect-v1.md) tracks families still using legacy
 writers. The published 0.1.5 beta includes this Python record boundary;
-browser activation, complete historical conversion and host cutover remain open.
+[Attention for Chrome 0.2.0](../attention/chrome/README.md) ships separately.
+Its v1 setup applies to each browser profile. Installing either package leaves
+existing annotations intact. The [annotation converter](fulcra_collect/annotation_history.py)
+maps a single validated source row to an Event. Callers must check ownership,
+deduplicate, respect exclusions and verify exact readback before advancing.
 
 New shared and PurpleAir pending envelopes also retain a versioned source
 dispatch checkpoint. The [controller](../fulcra-common/fulcra_common/record_delivery.py)
@@ -1016,7 +1020,7 @@ enforces this allowlist for core and plugin-mounted routes.
 * **Browser extension** — there is no daemon-side route. The Fulcra
   Attention Chrome extension is fully relayless: it signs in via an
   Auth0 device flow and POSTs records directly to the Fulcra API
-  (`https://api.fulcradynamics.com/ingest/v1/record/batch`). Collect's
+  (`https://api.fulcradynamics.com/ingest/v1/record/Event/<uuid>?api_version=v1`). Collect's
   only involvement is the `attention-relay` pointer plugin, which tells
   the user to install the extension and sign in via the browser. The
   former `routes/extension.py` (`POST /api/extension/attention`) and the

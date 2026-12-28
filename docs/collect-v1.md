@@ -8,8 +8,10 @@ plugins and retained Spotify backfill entrypoint now use the guarded v1 Event
 runtime and setup. Standalone Day One and fourteen media import routes now use guarded v1
 paths on this source branch. The standalone media webhook server now shares
 guarded v1 authority too.
-**This is a partial rollout: browser v1 activation, source-host retirement and
-complete legacy historical conversion remain incomplete.** The
+[Chrome 0.2.0](../packages/attention/chrome/README.md) ships separately and uses
+native v1 Attention Events for live visits and optional history scans. Users
+activate each profile separately. Host cutover and conversion of existing
+annotations require independent verification. The
 [0.1.5 installer](https://github.com/ashfulcra/fulcra-tools/releases/tag/collect-v0.1.5-macos-arm64)
 is signed, notarized and stapled, with quiet signed-upgrade access and matching
 anonymous download bytes verified. Source audit coverage below does not certify
@@ -81,7 +83,7 @@ evidence; no file-based source is converted into a redundant record stream.
 | `apple-reminders`, `todoist` | Selected tasks in Fulcra Files with completion sync | Development callers now bind source reads/preview and Files HTTP to captured Collect principal/raw settings/epoch; Todoist also checks its source token. Existing task generations, journals, paths and final mutation leases retained. Destination native/provider access and packaged QA remain. |
 | `gmail` | Selected emails to Files, optional coord pointers | Development caller now uses Collect-bound Files and embedded canonical coord transport, exact directive readback, in-flight consent checks and destination-scoped delivery state. Original source identities/paths and configured coordination datatype semantics stay unchanged; real provider/packaged cutover QA remains. |
 | `local-folders`, `meeting-transcripts`, `notion-pages` | Selected files/pages to Fulcra Files | Preserve Files behavior and existing consent/hash/account guards; verify destination paths and provider sign-in. |
-| `attention-relay` | Pointer plugin; current browser code writes directly to Fulcra | Migrate Chrome/Safari independent record encoders. Preserve browser installs, selected destinations and queued events on source host. Inventory actual installed version before assuming any relay is needed. |
+| `attention-relay` | Pointer plugin; current browser code writes directly to Fulcra | Chrome 0.2.0 uses v1 Events. Safari remains separate. Preserve browser installs, selected destinations and queued events on source host. Inventory actual installed version before assuming any relay is needed. |
 
 The fourteen migrated media routes use [profile-local media configuration](../packages/media-helpers/README.md#standalone-v1-adapter-development-branch):
 bootstrap saves `cli-media-v1.json` atomically, requiring explicit Event/UUID

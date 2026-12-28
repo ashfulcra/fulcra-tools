@@ -150,9 +150,9 @@ workflow artifact without publishing a release.
 - `src/categorize.ts` / `src/ignore.ts` — User-driven Tier 2 (categorize) and Tier 3 (ignore). Both default to empty; right-click "Fulcra Attention → Ignore this domain" / "Categorize as …" populate them inline.
 - `src/identity.ts` — chrome_identity capture (Google account email or popup label override). Supports N>2 contexts (per-company Google accounts, free-text fallback).
 - `src/content.ts` — Page-meta extractor (title, og:description, og:type, favicon, html lang). Injected on demand at visit close, not persistent.
-- `src/outbox.ts` — Write-ahead queue in `chrome.storage.local`. POSTs batches **directly to the Fulcra API** (`https://api.fulcradynamics.com/ingest/v1/record/batch`) with the device-flow Bearer token, via `src/relayless/relaylessSender.ts`. Retries on alarm ticks every minute. Writes `lastIngestError` on 401 / repeated failures so the popup can surface a "Reconnect" / "Fulcra unreachable" banner and the toolbar icon can swap to its error variant.
-- `src/relayless/` — The direct-to-Fulcra path: `oidc.ts` / `signIn.ts` (Auth0 device-flow sign-in), `relaylessSender.ts` (batch POST to the ingest endpoint), `ensureDefinition.ts` (resolve / create the "Attention" annotation definition), `wire.ts` (record wire-format), `config.ts` (API + auth config).
-- `src/wizard/` — Onboarding flow built on the device-flow sign-in (welcome → **Connect to Fulcra** → choose destination definition → name this browser → history scan → bulk-exclude → optional heartbeat consent → optional backfill → done with deeplink to fulcra.ai context dashboard).
+- `src/outbox.ts` saves captures locally before delivery. Entries without a verified owner remain on the device.
+- `src/relayless/eventDelivery.ts` resolves the owned Event and tags, checks exclusions and verifies readback using the per-account IndexedDB journal.
+- `src/wizard/` — Onboarding flow built on the device-flow sign-in (welcome → **Connect to Fulcra** → choose Attention Event → name this browser → history scan → bulk-exclude → optional heartbeat consent → optional backfill → done with deeplink to fulcra.ai context dashboard).
 - `src/popup/` — React popup: pause control (15 m / 30 m / 1 h / indefinite), sign-in status, today's counts, live last-5 stream, inline Tier 2 category editor, ignore list, heartbeat toggle, identity label.
 - `src/options/` — Placeholder page that points back at the popup as the day-to-day surface.
 
@@ -166,9 +166,9 @@ paste a storage dump into an issue. There is no daemon-side configuration file.
 |---|---|
 | `chrome.storage.local["settings"]` | enabled, identity label, onboarded, pausedUntil, heartbeatEnabled |
 | `chrome.storage.local["relaylessTokens"]` | access/refresh tokens and expiry metadata |
-| `chrome.storage.local["relaylessResolvedAttention"]` | resolved definition ID and tag IDs |
+| IndexedDB | per-account Event destination, policy and delivery journal |
 | `chrome.storage.local["outbox"]` | pending POST queue |
-| `chrome.storage.local["lastIngestError"]` | `{kind: "unauthorized" \| "unreachable", at}` or absent |
+| `chrome.storage.local["lastIngestError"]` | `{kind: "unauthorized" \| "unreachable" \| "setup" \| "held", at}` or absent |
 | `chrome.storage.local["categoryMap"]` | Tier 2 domain → category mappings |
 | `chrome.storage.local["recentEmitted"]` | last 10 events for popup display |
 | `chrome.storage.local["counts"]` | today's logged / categorized / ignored counters |
@@ -189,7 +189,7 @@ After install + **Connect to Fulcra** sign-in:
 1. Open a fresh tab → visit `https://example.com/`
 2. Open another fresh tab → visit `https://example.org/`
 3. Open the popup. The "Last 5 captured" stream should show one of those (depending on which closed first).
-4. Open your chosen Attention definition in Fulcra and confirm those events
+4. Open your chosen Attention Event in Fulcra and confirm those events
    appear. A local popup entry alone does not prove cloud delivery.
 
 ## Roadmap
