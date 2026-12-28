@@ -23,7 +23,7 @@ import { isIgnored } from "./ignore";
 import { categorize } from "./categorize";
 import { getChromeIdentity } from "./identity";
 import { extractPageMeta, type PageMeta } from "./content";
-import { addToOutbox, flushOutbox } from "./outbox";
+import { addToOutbox, flushOutbox, captureOwner } from "./outbox";
 import { loadVisits, saveVisits as saveSessionVisits } from "./storage";
 import {V1CaptureIngress} from "./relayless/v1CaptureIngress";
 import {snapshotV1JSON} from "./relayless/v1Http";
@@ -182,8 +182,8 @@ function isPaused(
   return settings.pausedUntil !== null && now < settings.pausedUntil;
 }
 
-function toIsoSecondZ(ms: number): string {
-  return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(".000", "");
+function toIsoZ(ms: number): string {
+  return new Date(ms).toISOString().replace(".000", "");
 }
 
 function focusedDurationMs(v: Visit, now: number): number {
@@ -222,8 +222,8 @@ export async function buildPayload(inp: {
     chrome_identity: identity,
     og_type: isCategorized ? null : inp.meta.og_type,
     lang: isCategorized ? null : inp.meta.lang,
-    start_time: toIsoSecondZ(inp.visit.startTime),
-    end_time: toIsoSecondZ(inp.endTime),
+    start_time: toIsoZ(inp.visit.startTime),
+    end_time: toIsoZ(inp.endTime),
     client: CLIENT,
   };
 }
@@ -291,7 +291,7 @@ async function emit(visit: Visit, endTime: number): Promise<void> {
     ? { title: null, og_description: null, og_type: null, favicon_url: null, lang: null }
     : await fetchPageMeta(visit.tabId);
   const payload = await buildPayload({ visit, endTime: wireEndTime, meta });
-  await addToOutbox(payload);
+  await addToOutbox(payload, {owner: visit.eventOwner, identityLabel: visit.captureIdentity});
   // Maintain a recent-emitted ring for the popup live stream.
   const r = await chrome.storage.local.get("recentEmitted");
   const recent: AttentionEvent[] = (r.recentEmitted as AttentionEvent[] | undefined) ?? [];
@@ -419,7 +419,7 @@ export async function setForegroundTab(tabId: number | null, now: number): Promi
   const captureSettings=held?await loadSettings():settings;
   if(held&&(!captureSettings.enabled||isPaused(captureSettings,now))){await saveVisits(visits,now);return;}
   visits[tabId] = {
-    ...(held?{captureId:`visit:${crypto.randomUUID()}:0`,captureDescriptor:descriptor,captureIdentity:captureSettings.identityLabel?.trim()||null,captureWorker:captureWorkerId,captureConsentEpoch:workerCaptureEpoch(),captureIntervals:[],captureObservedFocusMs:0,captureContinuityUnknown:false}:{}),
+    ...(held?{captureId:`visit:${crypto.randomUUID()}:0`,captureDescriptor:descriptor,captureIdentity:captureSettings.identityLabel?.trim()||null,captureWorker:captureWorkerId,captureConsentEpoch:workerCaptureEpoch(),captureIntervals:[],captureObservedFocusMs:0,captureContinuityUnknown:false}:{eventOwner: await captureOwner(), captureIdentity: settings.identityLabel}),
     tabId,
     windowId: tab.windowId ?? -1,
     url,
@@ -1005,4 +1005,24 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   // double-send. sweepStaleBlurred mutates visits → must be locked.
   if (alarm.name === FLUSH_ALARM) void flushOutbox();
   if (alarm.name === SWEEP_ALARM) void withSwLock(async()=>{await checkpointLegacyArrivals();await sweepStaleBlurred(Date.now());});
+});
+
+import {installEventProtection} from "./relayless/eventDelivery";
+import {TokenStore as EventTokenStore} from "./relayless/tokenStore";
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.type !== "attention-event-v1") return false;
+  if (!["wizard.html", "index.html"].some(page => chrome.runtime.getURL(page) === sender.url)
+      || message.command !== "protection-setup" || message.version !== 1 || message.payload !== null
+      || Object.keys(message).length !== 4) {
+    respond({ok: false});
+    return false;
+  }
+  const store = new EventTokenStore();
+  void installEventProtection({getToken: async () => {
+    if (await workerAuthMode() !== "legacy") return null;
+    const settings = await loadSettings();
+    if (!settings.enabled || isPaused(settings, Date.now())) return null;
+    return (await store.get())?.accessToken ?? null;
+  }}).then(() => respond({ok: true}), () => respond({ok: false}));
+  return true;
 });

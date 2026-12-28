@@ -28,10 +28,10 @@ _POINTER_MESSAGE = (
     "signs in through your browser and sends data directly to Fulcra — there "
     "is nothing to configure here in Fulcra Collect.\n\n"
     "To start collecting attention data:\n"
-    f"1. Reopen {_RELEASE_DMG}.\n"
+    f"1. Download the {_RELEASE_EXTENSION_DIR} ZIP separately from {_RELEASE_DMG}. "
+    "Extract it to a permanent folder. https://github.com/ashfulcra/fulcra-tools/releases/tag/attention-v0.2.0\n"
     "2. In Chrome, open chrome://extensions and turn on Developer mode.\n"
-    f"3. Choose Load unpacked and select the {_RELEASE_EXTENSION_DIR} "
-    "folder in the disk image.\n"
+    "3. Choose Load unpacked and select the extracted fulcra-attention-chrome folder.\n"
     "4. Open the extension and sign in via your browser.\n\n"
     "The extension handles authentication and ingest on its own; the Fulcra "
     "Collect daemon is not involved."
@@ -67,7 +67,7 @@ PLUGIN = Plugin(
     description=(
         "Attention is collected by the Fulcra Attention browser extension, "
         "which signs in through your browser and sends data directly to "
-        "Fulcra. Load the included extension folder from the Collect disk "
+        "Fulcra. Download the extension ZIP separately from the Collect disk "
         "image and sign in through the browser. Nothing to configure in "
         "Fulcra Collect."
     ),

@@ -2437,6 +2437,17 @@ not the repo** (the CLI ships ahead of its git main on PyPI).
   ids (live-verified 2026-07-14). The retired first-generation writer minted
   different ids and was removed after causing duplicate-record proliferation.
 
+## Attention v1 delivery
+
+Chrome 0.2.0 uses the existing OIDC token store and
+[event delivery](packages/attention/chrome/src/relayless/eventDelivery.ts).
+Only the worker may dispatch. A new capture requires its original account,
+browser label, owned Event binding and exclusion policy. Keep earlier unbound
+queues held. Require explicit protection setup in each profile and preserve the
+original folder when upgrading. The separate experimental worker authentication
+mode remains held. Safari uses a separate native sender. The development notes
+below describe the original component boundaries.
+
 ## Attention v1 contract (development)
 
 Attention's [opt-in v1 contract and encoders](packages/attention/README.md#v1-contract-development)

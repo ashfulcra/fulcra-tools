@@ -110,3 +110,15 @@ function makeArea() {
     getDynamicRules: vi.fn(async () => []),
   },
 };
+
+// jsdom has no Web Locks. Model serial access across queue edits.
+if (typeof navigator !== "undefined" && !navigator.locks) {
+  let tail = Promise.resolve();
+  Object.defineProperty(navigator, "locks", {configurable: true, value: {
+    request: (_name: string, run: () => Promise<void>) => {
+      const job = tail.then(run);
+      tail = job.catch(() => {});
+      return job;
+    },
+  }});
+}

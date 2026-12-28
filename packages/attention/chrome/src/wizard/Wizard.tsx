@@ -21,6 +21,8 @@ import {
   listAttentionDestinations,
   chooseAttentionDestination,
   createAttentionDestination,
+} from "../relayless/eventDelivery";
+import {
   ATTENTION_DEFINITION_NAME,
   type AttentionDestination,
   type EnsureOpts,
@@ -369,7 +371,7 @@ function ChooseDestinationStep(props: {
   // selection: a destination id, or the sentinel "__create__".
   const CREATE = "__create__";
   const [selected, setSelected] = useState<string>(CREATE);
-  const [newName, setNewName] = useState(ATTENTION_DEFINITION_NAME);
+  const newName = ATTENTION_DEFINITION_NAME;
   // The per-browser identity label. Prefilled from the signed-in email
   // ("<email> browser") on mount; required to continue.
   const [identityLabel, setIdentityLabel] = useState("");
@@ -509,7 +511,7 @@ function ChooseDestinationStep(props: {
         </span>
       </div>
 
-      {loading && <p className="muted">{candidateMode ? "Loading candidate metadata…" : "Loading your Fulcra annotations…"}</p>}
+      {loading && <p className="muted">{candidateMode ? "Loading candidate metadata…" : "Loading your Fulcra Events…"}</p>}
 
       {!loading && candidateMode === true && (
         <ul aria-label="Destination candidates">
@@ -550,14 +552,14 @@ function ChooseDestinationStep(props: {
               onChange={() => setSelected(CREATE)}
               disabled={saving}
             />
-            <span>Create a new Attention annotation</span>
+            <span>Set up the shared Attention Event</span>
           </label>
           {selected === CREATE && (
             <div style={{ margin: "0 0 4px 26px" }}>
               <input
                 type="text"
                 value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                readOnly
                 disabled={saving}
                 placeholder={ATTENTION_DEFINITION_NAME}
                 style={{ width: "100%", boxSizing: "border-box" }}

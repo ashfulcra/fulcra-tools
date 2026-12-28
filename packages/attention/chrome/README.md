@@ -5,19 +5,31 @@ browsing time and available page metadata, subject to permissions and your
 privacy settings, and POSTs records directly to Fulcra. It works independently
 of the Collect daemon. This is part of the [unsupported monorepo](../../../README.md).
 
-The extension signs in through your browser with an Auth0 device flow and gets its own Bearer token. It then resolves an "Attention" annotation definition and ingests on its own. No `chrome.storage`-side port config — there is no daemon to point at.
+The extension signs in through your browser with an Auth0 device flow and gets its own Bearer token. It then resolves an owned "Attention" v1 Event and ingests on its own. No `chrome.storage`-side port config — there is no daemon to point at.
+
+## Upgrading to 0.2.0
+
+Keep the original unpacked extension folder and browser profile. Back up the
+folder, replace its contents with the new build, then click **Reload** on
+`chrome://extensions/`. Do this in each profile. Keep the same browser label.
+Click **Enable v1 Events** in the popup when prompted. This installs rules for
+verifying Fulcra readback. The extension retains unmatched or unowned legacy
+queue entries locally. A new sign-in cannot assign them to an account.
+
+Events go directly to an owned `Event/<uuid>`. A successful upload alone does
+not clear a capture. The worker checks exact readback and permanent exclusions.
+The optional history scan estimates time from browser history and is separate
+from migrating previously uploaded annotations. Skip it when upgrading.
 
 ## Install — prebuilt (no Node toolchain)
 
-The [Collect disk image](../../../docs/collect.md#get-started-new-user) includes
-an optional Chrome extension folder with loading instructions. A separately
-published `fulcra-attention-chrome.zip` can be loaded the same way:
+[Download the Chrome extension ZIP](https://github.com/ashfulcra/fulcra-tools/releases/download/attention-v0.2.0/fulcra-attention-chrome.zip). It ships separately from Collect 0.1.5.
 
 1. Open the [**Releases** page](https://github.com/ashfulcra/fulcra-tools/releases) and choose an `attention-v*` release that includes `fulcra-attention-chrome.zip`.
 2. Unzip it — you get a `fulcra-attention-chrome/` folder.
 3. Open `chrome://extensions/` and turn on **Developer mode** (top-right toggle).
 4. Click **Load unpacked** and select the unzipped **`fulcra-attention-chrome/`** folder.
-5. Open the extension and click **Connect to Fulcra**. Approve the browser sign-in page (Auth0 device flow); you're returned to the wizard. Choose the **destination** — the Fulcra "Attention" annotation definition to save into, or create a fresh one — and **name this browser** (its per-browser identity label). Finish the wizard and capture begins.
+5. Open the extension and click **Connect to Fulcra**. Approve the browser sign-in page (Auth0 device flow); you're returned to the wizard. Choose the **destination** — your owned Attention Event, or set up the shared Event — and **name this browser** (its per-browser identity label). Finish the wizard and capture begins.
 
 These are unpacked-extension instructions. They do not provide Chrome Web Store
 installation or automatic updates. For another build, replace the folder and

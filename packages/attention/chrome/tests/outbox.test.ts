@@ -1,17 +1,10 @@
-// chrome/tests/outbox.test.ts
-//
-// Transport-agnostic outbox behavior: addToOutbox queueing/cap, and the
-// flushOutbox single-flight guard. The relayless flush wiring itself
-// (POST shape, 401/refresh, ingest-error mapping) is covered end-to-end in
-// outbox-relayless.test.ts. Here we exercise the guard + queueing with the
-// relayless path seeded so flushes actually run and drain.
-
 import { describe, test, expect, beforeEach, vi } from "vitest";
 import { addToOutbox, flushOutbox, OUTBOX_CAP } from "../src/outbox";
 import { loadOutbox } from "../src/storage";
 import type { AttentionEvent } from "../src/types";
-import { INGEST_BATCH_URL } from "../src/relayless/config";
-import { mockFetch } from "./relayless/memStorage";
+import {deliverEvents} from "../src/relayless/eventDelivery";
+vi.mock("../src/relayless/eventDelivery", () => ({deliverEvents: vi.fn()}));
+
 
 function makeEvent(url = "https://x.com/"): AttentionEvent {
   return {
@@ -27,7 +20,7 @@ function makeEvent(url = "https://x.com/"): AttentionEvent {
 async function seedRelayless() {
   await chrome.storage.local.set({
     relaylessTokens: {
-      accessToken: "ACCESS",
+      accessToken: "a." + btoa(JSON.stringify({"fulcradynamics.com/userid":"11111111-2222-4333-8444-555555555555", exp:4102444800})).replace(/=+$/, "") + ".a",
       refreshToken: "REFRESH",
       expiresAt: Date.now() + 3_600_000,
     },
@@ -38,14 +31,11 @@ async function seedRelayless() {
   });
 }
 
-/** Count ingest POSTs across a mockFetch's recorded calls. */
-function ingestCallCount(f: ReturnType<typeof mockFetch>): number {
-  return f.mock.calls.filter((c) => String(c[0]) === INGEST_BATCH_URL).length;
-}
-
 beforeEach(async () => {
   await chrome.storage.local.clear();
-  vi.stubGlobal("fetch", vi.fn());
+  vi.mocked(deliverEvents).mockReset().mockImplementation(async (_, entries, _owner, _label, settle) => {
+    for (const e of entries) await settle(e);
+  });
 });
 
 describe("addToOutbox", () => {
@@ -63,27 +53,25 @@ describe("addToOutbox", () => {
     expect(ob).toHaveLength(2);
     expect(ob[0].id).not.toBe(ob[1].id);
   });
-  test("drops oldest when over cap", async () => {
+  test("refuses overflow without dropping existing entries", async () => {
     const seed = Array.from({ length: OUTBOX_CAP }, (_, i) => ({
       id: `seed-${i}`, payload: makeEvent(`https://x${i}.com/`),
       queuedAt: i, attempts: 0,
     }));
     await chrome.storage.local.set({ outbox: seed });
-    await addToOutbox(makeEvent("https://new.com/"));
+    await expect(addToOutbox(makeEvent("https://new.com/"))).rejects.toThrow("full");
     const ob = await loadOutbox();
     expect(ob).toHaveLength(OUTBOX_CAP);
-    expect(ob[0].id).toBe("seed-1");
-    expect(ob[ob.length - 1].payload.url).toBe("https://new.com/");
+    expect(ob[0].id).toBe("seed-0");
+    expect(ob).toEqual(seed);
   });
 });
 
 describe("flushOutbox — single-flight guard", () => {
   test("no-op when outbox empty (no ingest POST)", async () => {
     await seedRelayless();
-    const f = mockFetch(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", f);
     await flushOutbox();
-    expect(ingestCallCount(f)).toBe(0);
+    expect(deliverEvents).toHaveBeenCalledTimes(0);
   });
 
   test("two concurrent flushes do not double-send (single-flight)", async () => {
@@ -92,33 +80,25 @@ describe("flushOutbox — single-flight guard", () => {
     for (let i = 0; i < N; i++) {
       await addToOutbox(makeEvent(`https://x${i}.com/`));
     }
-    // Slow fetch so the two flushes genuinely overlap in time if both run.
-    const f = mockFetch(async () => {
-      await new Promise((r) => setTimeout(r, 5));
-      return new Response("{}", { status: 200 });
-    });
-    vi.stubGlobal("fetch", f);
     // Fire two flushes WITHOUT awaiting the first before starting the second.
     const a = flushOutbox();
     const b = flushOutbox();
     await Promise.all([a, b]);
     // The batch is sent exactly once — not twice.
-    expect(ingestCallCount(f)).toBe(1);
+    expect(deliverEvents).toHaveBeenCalledTimes(1);
     expect(await loadOutbox()).toHaveLength(0);
   });
 
   test("guard resets: a later flush sends newly-queued entries", async () => {
     await seedRelayless();
-    const f = mockFetch(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", f);
     await addToOutbox(makeEvent("https://a.com/"));
     await flushOutbox();
-    expect(ingestCallCount(f)).toBe(1);
+    expect(deliverEvents).toHaveBeenCalledTimes(1);
     expect(await loadOutbox()).toHaveLength(0);
     // After the first flush settled, a fresh flush must run again.
     await addToOutbox(makeEvent("https://b.com/"));
     await flushOutbox();
-    expect(ingestCallCount(f)).toBe(2);
+    expect(deliverEvents).toHaveBeenCalledTimes(2);
     expect(await loadOutbox()).toHaveLength(0);
   });
 
@@ -134,10 +114,8 @@ describe("flushOutbox — single-flight guard", () => {
     await expect(flushOutbox()).rejects.toThrow();
     // Restore real storage; guard must have reset so this flush runs.
     chrome.storage.local.get = origGet;
-    const f = mockFetch(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", f);
     await flushOutbox();
-    expect(ingestCallCount(f)).toBe(1);
+    expect(deliverEvents).toHaveBeenCalledTimes(1);
     expect(await loadOutbox()).toHaveLength(0);
   });
 });

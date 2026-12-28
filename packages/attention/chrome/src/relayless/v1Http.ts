@@ -103,7 +103,7 @@ function captureGate(value:unknown):V1Gate {
     ||!UUID.test(gate.generation)||typeof gate.enabled!=="boolean")fail("scope_invalid");
   return Object.freeze({...gate});
 }
-function principal(token:unknown,now:number):string {
+export function principal(token:unknown,now:number):string {
   if(typeof token!=="string"||token.length>65536||!Number.isFinite(now)
     ||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))fail("unauthorized");
   try {

@@ -70,7 +70,9 @@ export interface CategoryMapping {
 
 /** An event queued for POST in chrome.storage.local. */
 export interface OutboxEntry {
-  id: string;          // sha1 of payload + nonce; used for dedup
+  id: string;
+  owner?: string; // absent on pre-upgrade or signed-out captures
+  identityLabel?: string | null;
   payload: AttentionEvent;
   queuedAt: number;    // Date.now()
   attempts: number;
@@ -98,6 +100,7 @@ export interface OutboxEntry {
  */
 export interface Visit {
   /** Held ingress identity; pre-scrub URL remains session-only. */
+  eventOwner?: string;
   captureId?: string;
   captureDescriptor?: import("./relayless/v1CaptureIngress").CaptureDescriptor | null;
   captureIdentity?: string | null;
